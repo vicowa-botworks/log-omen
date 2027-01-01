@@ -1,0 +1,21 @@
+/* log-omen UI — global defaults only.
+   Component styles live inside each component's Shadow DOM (D-0004):
+   zero runtime dependencies, no build step, scoped styles. */
+
+:root {
+  color-scheme: dark light;
+  --lo-bg: #10141c;
+  --lo-fg: #e6e9ef;
+  --lo-accent: #6ea8fe;
+  --lo-crit: #ff6b6b;
+  --lo-warn: #ffc078;
+  --lo-ok: #69db7c;
+  --lo-muted: #8b93a7;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+body {
+  margin: 0;
+  background: var(--lo-bg);
+  color: var(--lo-fg);
+}
