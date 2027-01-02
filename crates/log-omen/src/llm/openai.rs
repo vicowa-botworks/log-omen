@@ -1,8 +1,10 @@
 //! The OpenAI-compatible chat client. One code path for local (Ollama,
 //! llama.cpp, vLLM) and remote providers (PLAN.md §2.6, D-0003).
 
+use std::borrow::Cow;
+
 use crate::config::{mask_opt, ProviderConfig};
-use crate::llm::chat_url;
+use crate::llm::{chat_url, redact_secrets, redaction_applies};
 
 pub struct OpenAiClient {
     http: reqwest::Client,
@@ -30,9 +32,21 @@ impl OpenAiClient {
         &self.provider.name
     }
 
-    /// One chat completion. `system` and `user` are the prompt halves;
-    /// callers pass already-redacted text for remote providers.
+    /// One chat completion. `system` and `user` are the prompt halves.
+    ///
+    /// This is the egress boundary (D-0029): credential-shaped strings are
+    /// masked here — the one point every prompt passes through — per the
+    /// provider's locality and the `redact` knob. Callers do not redact
+    /// themselves, and no caller can skip the pass.
     pub async fn chat(&self, system: &str, user: &str) -> crate::Result<String> {
+        let (system, user) = if redaction_applies(&self.provider) {
+            (
+                Cow::Owned(redact_secrets(system)),
+                Cow::Owned(redact_secrets(user)),
+            )
+        } else {
+            (Cow::Borrowed(system), Cow::Borrowed(user))
+        };
         let body = serde_json::json!({
             "model": self.provider.model,
             "messages": [
@@ -110,6 +124,7 @@ mod tests {
             api_key: None,
             timeout_secs: Some(1),
             max_batch_tokens: None,
+            redact: None,
         }
     }
 
