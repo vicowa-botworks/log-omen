@@ -1,4 +1,4 @@
-# issue-6 — continue_branch:19 fourth dispatch: ledger re-verified at head 8519073 — nothing owed; review-request hold stands (team workers); body-registration finding stands (#22 open)
+# issue-6 — continue_branch:19 fifth dispatch: ledger re-verified at head d365495 — nothing owed; review-request hold stands (team workers); body-registration finding stands (#22 open); PR #23 (issue-4) open, zero file overlap with this branch (measured)
 
 ## What the unclaimed:6 tick shipped (this round, kept verbatim)
 
@@ -225,6 +225,94 @@ docs-only, no code changed.
   2027-01-02); no PR comment posted this round — the only actionable
   finding (#22) already sits on the PR thread and on the issue.
 
+## What continue_branch:19 (fifth dispatch, 2027-01-02) re-measured
+
+The dispatch re-offered this branch on the premise that this page still
+declares outstanding unit work at this head. It does not — and per the
+standing rule neither the dispatch nor the page was taken on trust: every
+carried claim was re-measured against live state before this section was
+written. All hold. No unit work remains owed at this head; this round is
+docs-only, no code changed.
+
+- **PR #19** re-read at head `d365495` (= local HEAD = `origin/issue-6`
+  after `git fetch --prune origin`): OPEN, `mergeable: MERGEABLE`,
+  `mergeStateStatus: BLOCKED`, `reviewDecision: ""`, `reviews: []`, CI
+  `test` SUCCESS at `d365495` (run 53284596292, completed
+  2027-01-02T10:28:03Z — the head has moved since the section above named
+  `8519073`; `d365495` is that section's own docs commit, and CI re-ran
+  green on it). No approval exists to spend; nothing to answer.
+- **The reviewer hold stands**: `abox pr-review-requests` at this head —
+  users `[]`, teams `workers` — the team holds the request and no review
+  has been filed. Requesting reviewers stays the supervisor's verb; the
+  empty `reviewDecision` is not "nobody was ever asked".
+- **Threads re-read**: comments on #6 — zero; comments on #19 — exactly
+  one, the re-dispatch tick's registration note
+  (issuecomment-8303315559, 2027-01-02T09:03:36Z); comments on #22 — zero.
+  No verdict, no question, no thread left unread.
+- **The registration finding stands, re-measured at this head**: the live
+  body (read back via `gh pr view 19 --json body`) names #6 bare —
+  "Measured state of #6 on main:" and "The one missing requirement that
+  belongs to #6:" — no keyword, no `Refs`/`Part of` line.
+  `check-close-verb.py` over the live body with `--branch issue-6` still
+  answers `REFUSED, branch issue-6 claims #6, named with nothing` (rc=1).
+  Gap issue #22 is still OPEN with zero comments. The fix remains a
+  human/supervisor body edit — a unit cannot rewrite the body (the edit
+  verb adds labels only) — so it is carried, not fixed; until it lands,
+  expect #6 to be re-offered after the merge, and the re-offered tick
+  walks the already-satisfied path (#3419), it does not re-cut code.
+- **New this round — PR #23 is open** (head `issue-4` at `1f07f45`, cut
+  from current main `4275cc7` — its merge-base IS main, CI `test`
+  SUCCESS, body carries `Closes #4`): the M3 detection loop wired
+  end-to-end, carrying its own producer-side hook `AlertProducer`
+  (`impl FindingHook` at `agent.rs:419` on that branch) that drives
+  `alert::route` at a finding's birth and implements the store's
+  post-transition fire. Measured against this branch: **zero file
+  overlap** — its footprint is DECISIONS/D-0018.md, DECISIONS/D-0040.md,
+  two NEXT pages, agent.rs, filter.rs, scheduler.rs, tests/
+  detection_loop.rs, one fixture; this branch's is D-0033.md,
+  NEXT/issue-6.md, alert/hook.rs, alert/mod.rs, tests/alert_routing.rs —
+  so the two PRs merge cleanly in either order and no conflict work is
+  owed by either. The semantic note for whoever wires the runtime: after
+  both land, two `FindingHook` implementations coexist (this branch's
+  `AlertHook` for transitions, #23's `AlertProducer` for births and — per
+  its own body — transitions "for free"); `transition_finding` takes one
+  hook per call, so the wiring chooses per event, and no compile-time or
+  merge-time collision exists. Nothing here is actionable by this branch:
+  the choice belongs to the runtime wiring (#5's seam / main.rs), which
+  is unlanded on both branches.
+- **PR #14's owed list re-measured** (the correction above re-verified):
+  its body still lists "Settings round-trip … and the settings form UI"
+  under "Owed (not landed)", and origin/issue-5's UI file list is still
+  identical to origin/main's — it carries no lo-settings start. The
+  settings-UI deferral of #6's scope items 3–4 to #5 stands on #6's own
+  "Depends on: #5" line, re-read from the live issue body.
+- **Scope premises re-measured, all hold**: `lo-settings` exists nowhere
+  (zero `crates/` hits on origin/main; UI file lists of origin/main and
+  origin/issue-5 identical — app.js, lo-app.js, lo-finding-card.js,
+  lo-status-bar.js, index.html, styles.css); origin/main's `main.rs`
+  carries no `SourceAgent`/`analyze_batch` wiring (grep rc=1); every
+  `transition_finding` caller on origin/main sits inside `mod tests`
+  (definition state.rs:280, `mod tests` opens :550, all eight caller hits
+  fall at :666–739); issues #4, #5, #6 and #22 all read OPEN.
+- **origin/main unchanged** since the section above: still `4275cc7`;
+  merge-base with this branch `eb3ef56`; the base→main diff is 7 files,
+  all DECISIONS/NEXT docs — zero overlap with this branch's 5-file
+  footprint, consistent with the API's MERGEABLE. No conflict work is
+  owed.
+- **The dispatch premise adjudicated**: the owed list below is unchanged
+  and carries scope adjudications, not unit work at this head — (1)
+  settings UI → #5's component per #6's own dependency line; (2) runtime
+  callers → #4/#5's seam (now with PR #23's AlertProducer measured above —
+  still not this branch's to land); (3) the exit criterion's live half →
+  the operator's smoke step; (4) re-review → discharged, re-verified at
+  this head; (5) PR-body registration → human/supervisor, tracked as
+  issue #22. None is work for this branch. The ledger's conclusion stands.
+  This is the fifth consecutive measurement-refutation of the dispatch
+  premise (all rounds 2027-01-02); no PR comment posted this round — the
+  only actionable finding (#22) already sits on the PR thread and on the
+  issue, and the PR #23 coexistence note is durable here, where the next
+  wiring tick reads first.
+
 ## What is still owed (scope calls carried forward; one new item this round)
 
 - The settings UI half of #6 — token/chat fields and the send-test button
@@ -238,7 +326,11 @@ docs-only, no code changed.
   #5's status-change producers — are unimplemented scope on their own
   issues. AlertHook is the mechanism they will drive; until they exist, no
   production transition fires routing. This is the same mechanism/producer
-  split PR #15 drew for `route` itself.
+  split PR #15 drew for `route` itself. (Updated 2027-01-02, fifth
+  dispatch: #4's detection loop is now proposed by open PR #23, which
+  carries its own `AlertProducer` hook — measured zero file overlap with
+  this branch, so nothing is owed here; the runtime's choice between the
+  two hooks belongs to the unlanded wiring, not to this branch.)
 - The exit criterion's live half — a critical fixture finding arriving in
   the actual test chat — stays the operator's smoke step, per the ticket's
   own pattern (tests never touch the real network; the mocked-API proof is
