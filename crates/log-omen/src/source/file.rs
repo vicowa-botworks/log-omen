@@ -292,13 +292,30 @@ mod tests {
         let (_, cp) = read_delta(&path, None).await.unwrap();
 
         // old file gone (deleted, or renamed to a name M1 does not know):
-        // the fresh file at the path reads from 0, nothing else
+        // the fresh file at the path reads from 0, nothing else.
+        //
+        // The unlink happens while an open descriptor pins the old inode.
+        // A filesystem may recycle a freed inode immediately (the ext4 CI
+        // runners do; tmpfs does not), and a recycled inode is
+        // indistinguishable from the file having grown: tail::plan would
+        // then Continue at the old offset and read the fresh file only
+        // partially. That is exactly the 2027-01-02 CI failure on this
+        // test — left ["new2"], right ["new1", "new2"] — because byte 4 of
+        // "new1\nnew2\n", the old checkpoint's offset, is where "new2"
+        // starts. Pinning the inode makes the delete scenario
+        // deterministic on any POSIX filesystem; the recycled-inode case
+        // itself is a known limit of (inode, offset) checkpoints (D-0019).
+        let pin = File::open(&path).await.unwrap();
         std::fs::remove_file(&path).unwrap();
         write_file(&path, "new1\nnew2\n").await;
+        drop(pin);
 
-        let (lines, _) = read_delta(&path, cp.as_ref()).await.unwrap();
+        let (lines, cp2) = read_delta(&path, cp.as_ref()).await.unwrap();
         let raws: Vec<&str> = lines.iter().map(|l| l.raw.as_str()).collect();
         assert_eq!(raws, vec!["new1", "new2"]);
+        // The pin held: the fresh file necessarily has a different inode.
+        // If this ever fires, the test's determinism broke, not the product.
+        assert_ne!(cp2.unwrap().inode, cp.as_ref().unwrap().inode);
     }
 
     #[tokio::test]
