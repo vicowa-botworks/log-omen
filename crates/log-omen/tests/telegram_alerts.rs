@@ -32,6 +32,7 @@ async fn test_send_endpoint_reaches_the_bot_api_over_the_wire() {
     let web = Arc::new(WebState {
         config: Arc::new(Config::default()),
         state: Arc::new(State::open(None).unwrap()),
+        events: log_omen::events::EventBus::new(4),
         started_at: std::time::Instant::now(),
         telegram: Some(Arc::new(sink)),
     });

@@ -16,6 +16,7 @@ use tokio::sync::broadcast;
 
 use crate::alert::TelegramSink;
 use crate::config::Config;
+use crate::events::EventBus;
 use crate::state::State;
 
 /// The UI is embedded into the binary: one artifact, no asset server,
@@ -27,6 +28,10 @@ struct Ui;
 pub struct WebState {
     pub config: Arc<Config>,
     pub state: Arc<State>,
+    /// Runtime event bus behind `/api/events` (D-0021). The same bus the
+    /// state store publishes through, so a persisted finding reaches every
+    /// connected UI without a refresh.
+    pub events: EventBus,
     pub started_at: std::time::Instant,
     /// The configured Telegram sink, if any: `None` when no chat id or no
     /// token is set, and `/api/alerts/test` refuses in that case rather
@@ -43,6 +48,8 @@ pub fn router(web: Arc<WebState>) -> Router {
         .route("/api/events", get(api::events))
         .route("/api/findings", get(api::findings))
         .route("/api/filters", get(api::filters))
+        .route("/api/sources", get(api::sources))
+        .route("/api/providers", get(api::providers))
         .route("/api/alerts/test", post(api::test_alert))
         .route("/ui/{*path}", get(ui_asset))
         .route("/", get(ui_index))
@@ -104,6 +111,7 @@ async fn ui_asset(
 pub async fn serve(
     config: Config,
     state: Arc<State>,
+    events: EventBus,
     mut shutdown: broadcast::Receiver<()>,
 ) -> crate::Result<()> {
     let addr = validate_listen(&config)?;
@@ -111,6 +119,7 @@ pub async fn serve(
     let web = Arc::new(WebState {
         config: Arc::new(config),
         state,
+        events,
         started_at: std::time::Instant::now(),
         telegram,
     });

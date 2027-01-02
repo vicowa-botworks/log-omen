@@ -5,6 +5,7 @@
 //!
 //! - [`config`]   — TOML configuration, secrets handling (0600, env override, masking)
 //! - [`state`]    — SQLite state: checkpoints, findings lifecycle, quarantine, filter rules, rule journal
+//! - [`events`]   — runtime event bus behind the web live feed (M4)
 //! - [`model`]    — shared types: severity, log lines, findings, categories
 //! - [`source`]   — log sources: journald and files
 //! - [`tail`]     — incremental, rotation-aware read planning
@@ -21,6 +22,7 @@ pub mod alert;
 pub mod config;
 pub mod detect;
 pub mod error;
+pub mod events;
 pub mod filter;
 pub mod llm;
 pub mod model;
