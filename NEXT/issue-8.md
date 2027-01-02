@@ -183,6 +183,58 @@ them — and does not mistake a deliberate deferral for dropped work.
   `--body-file` is refused the same way. The tick-3 and tick-4 PR comments
   are the live state record until a person can edit the PR.
 
+## Tick-5 re-verification (2027-01-02, unit `continue_branch:18`)
+
+This tick's dispatch premise — that this page still declares outstanding
+unit work at the current head — contradicted the page's own tick-4 verdict
+("No unit work is outstanding"). Per the standing rule neither side is
+authoritative, so every carried claim was re-measured against live state
+before this edit. Verdict: the tick-4 verdict holds, at the moved head.
+
+- Head moved since the tick-4 verdict only by tick-4's own page commit:
+  HEAD `b79fad8` = `origin/issue-8` (the tick-4 verdict was written at
+  `d53c24e`; `b79fad8` is docs-only — this page).
+- No unit work is outstanding at `b79fad8`. Every owed-list item remains a
+  deliberate deferral owned elsewhere, and each still measures as owed:
+  - Runtime wiring: `StubDetector` is still the runtime detector
+    (`scheduler.rs:53` "pub trait Detector: Send {", `scheduler.rs:60`
+    "pub struct StubDetector {", instantiated at :199), and `SourceAgent` /
+    `analyze_batch` have zero references outside `agent.rs` (grep over
+    `crates/`). The outage buffer, the `estimate_tokens` consolidation and
+    the batcher/boundary reconciliation stay owed to the unit that wires
+    the runtime — "do not build unused" stands.
+  - Both `estimate_tokens` copies still present: `agent.rs:65`
+    "pub fn estimate_tokens(text: &str) -> usize {" (div_ceil(4)) and
+    `llm/mod.rs:116` "pub fn estimate_tokens(text: &str) -> u64 {".
+  - The batcher single-line exception still at `agent.rs:73` "A single line
+    over budget alone still forms its own batch"; D-0031's boundary is still
+    the last gate, so the policy tension is recorded, not live.
+  - D-0013's agent-side redaction pass still at `agent.rs:147`
+    "if self.provider.redact.unwrap_or(true) {", still redundant with the
+    client boundary, still left to a dedicated unit — not required for any
+    PR to land.
+  - Issue #20 still OPEN, read from the API this tick (`closedAt: null`);
+    separate UI-only work with its own ticket.
+  - The exit criterion (clean-VM install) remains an operator action; this
+    box still cannot boot the unit, so nothing here narrows it further.
+- Branch position: merge-base with origin/main still `eb3ef56`; origin/main
+  has not advanced since tick-4's read — all nine commits in
+  `eb3ef56..origin/main` (eight non-merge plus the merge `4275cc7`) carry
+  committer dates at least 1h19m before `b79fad8`, and the API reports
+  `mergeable=MERGEABLE`. Tick-4's "8 commits" and this tick's "nine" are
+  the same set counted differently (merge commit in or out); no file
+  overlap with this branch, so no sync commit is owed.
+- PR #18 read back from the API this tick: OPEN, head `b79fad8`, CI `test`
+  SUCCESS on the head (run 53272471504, completed 2027-01-02T08:30:43Z),
+  `reviews: []`, `reviewDecision` empty, `mergeStateStatus: BLOCKED` —
+  nobody has reviewed yet; the reviewer ask stays the supervisor's path.
+  Title and body still carry the tick-1 wording; both edit routes remain
+  blocked by the broker shim (tick-4's measurement stands), so the PR
+  comments remain the live state record until a person can edit the PR.
+- This tick adds this page section and one PR comment; no code changed and
+  no decision was allocated — re-verifying recorded deferrals against live
+  state is not a new judgement call (tick-4 set the same precedent).
+
 ## Constraints a stranger would break
 
 - Do not move the redaction pass back to callers or to `agent.rs` only: the
