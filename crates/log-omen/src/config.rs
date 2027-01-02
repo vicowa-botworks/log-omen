@@ -25,6 +25,7 @@ pub struct Config {
     pub llm: LlmConfig,
     pub telegram: TelegramConfig,
     pub filter: FilterConfig,
+    pub runtime: RuntimeConfig,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -171,6 +172,24 @@ impl Default for FilterConfig {
     }
 }
 
+/// M1 runtime loop settings: how often each source task polls.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct RuntimeConfig {
+    /// Seconds between polls of each source (PLAN.md §2). The loop polls
+    /// once immediately at startup, then every `poll_interval_secs` until
+    /// shutdown.
+    pub poll_interval_secs: u64,
+}
+
+impl Default for RuntimeConfig {
+    fn default() -> Self {
+        Self {
+            poll_interval_secs: 5,
+        }
+    }
+}
+
 impl Config {
     /// Default config path: `$XDG_CONFIG_HOME/log-omen/config.toml`, else
     /// `~/.config/log-omen/config.toml`.
@@ -251,6 +270,17 @@ impl Config {
             .or_else(|| self.telegram.bot_token.clone().filter(|v| !v.is_empty()))
     }
 
+    /// The Telegram sink, if configured: a chat id AND a token (env wins)
+    /// must both be present, or there is nowhere to deliver. One
+    /// construction path for every consumer — the web layer's test-send
+    /// endpoint now, the detection-loop alert hook when #4 lands — so the
+    /// secret handling (D-0005) lives in exactly one place.
+    pub fn telegram_sink(&self) -> Option<crate::alert::TelegramSink> {
+        let token = self.telegram_token()?;
+        let chat_id = self.telegram.chat_id.clone().filter(|v| !v.is_empty())?;
+        Some(crate::alert::TelegramSink::new(token, chat_id))
+    }
+
     /// The provider a source's agent should use.
     pub fn provider_for(&self, source: &SourceConfig) -> Option<&ProviderConfig> {
         let name = source
@@ -305,6 +335,19 @@ fn warn_if_loose_permissions(_path: &Path) {}
 mod tests {
     use super::*;
 
+    #[test]
+    fn telegram_sink_needs_both_chat_id_and_token() {
+        // No chat id: nowhere to deliver, whatever the token situation.
+        let mut cfg = Config::default();
+        cfg.telegram.bot_token = Some("t".into());
+        assert!(cfg.telegram_sink().is_none());
+
+        // Chat id + file token: a sink. The token resolves from env or
+        // file, so this holds regardless of the test environment.
+        cfg.telegram.chat_id = Some("42".into());
+        assert!(cfg.telegram_sink().is_some());
+    }
+
     const SAMPLE: &str = r#"
 [server]
 listen = "127.0.0.1:9000"
@@ -350,6 +393,7 @@ dedup_window_secs = 600
         assert_eq!(cfg.llm.provider[0].timeout_secs, Some(120));
         // redaction is on unless a provider opts out (D-0005)
         assert_eq!(cfg.llm.provider[0].redact, None);
+        assert_eq!(cfg.runtime.poll_interval_secs, 5);
     }
 
     #[test]

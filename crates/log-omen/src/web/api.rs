@@ -68,3 +68,88 @@ pub async fn events() -> Sse<impl Stream<Item = Result<Event, Infallible>>> {
     });
     Sse::new(stream).keep_alive(KeepAlive::default())
 }
+
+/// Test-send (PLAN.md §2.8): deliver a probe message through the configured
+/// Telegram sink, proving the bot token and chat id end to end — the path
+/// the UI's test-send button drives. Refused with 503 when no sink is
+/// configured: proceeding would "succeed" without delivering anything. A
+/// delivery failure is 502 carrying the sink's error (token-free by
+/// construction, D-0005).
+pub async fn test_alert(
+    State(web): State<Arc<WebState>>,
+) -> (axum::http::StatusCode, Json<serde_json::Value>) {
+    let Some(sink) = web.telegram.as_ref() else {
+        return (
+            axum::http::StatusCode::SERVICE_UNAVAILABLE,
+            Json(serde_json::json!({
+                "ok": false,
+                "error": "no Telegram sink configured: set [telegram] chat_id and bot_token (or LOGOMEN_TELEGRAM_TOKEN)"
+            })),
+        );
+    };
+    match sink.send_test().await {
+        Ok(()) => (
+            axum::http::StatusCode::OK,
+            Json(serde_json::json!({"ok": true})),
+        ),
+        Err(e) => (
+            axum::http::StatusCode::BAD_GATEWAY,
+            Json(serde_json::json!({"ok": false, "error": format!("{e}")})),
+        ),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::alert::TelegramSink;
+
+    fn web_state(telegram: Option<TelegramSink>) -> Arc<WebState> {
+        Arc::new(WebState {
+            config: Arc::new(crate::config::Config::default()),
+            state: Arc::new(crate::state::State::open(None).unwrap()),
+            started_at: std::time::Instant::now(),
+            telegram: telegram.map(Arc::new),
+        })
+    }
+
+    #[tokio::test]
+    async fn test_alert_without_sink_is_refused() {
+        let (status, body) = test_alert(State(web_state(None))).await;
+        assert_eq!(status, axum::http::StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(body.0["ok"], serde_json::json!(false));
+    }
+
+    #[tokio::test]
+    async fn test_alert_delivers_the_probe_and_reports_ok() {
+        let mut api = mockito::Server::new_async().await;
+        let m = api
+            .mock("POST", "/botprobe:token/sendMessage")
+            .with_status(200)
+            .create_async()
+            .await;
+        let sink = TelegramSink::with_api_base("probe:token".into(), "42".into(), api.url());
+        let (status, body) = test_alert(State(web_state(Some(sink)))).await;
+        assert_eq!(status, axum::http::StatusCode::OK);
+        assert_eq!(body.0["ok"], serde_json::json!(true));
+        m.assert_async().await;
+    }
+
+    #[tokio::test]
+    async fn test_alert_sink_failure_is_reported_as_bad_gateway() {
+        let mut api = mockito::Server::new_async().await;
+        let _m = api
+            .mock("POST", "/botprobe:token/sendMessage")
+            .with_status(400)
+            .with_body("bad request")
+            .create_async()
+            .await;
+        let sink = TelegramSink::with_api_base("probe:token".into(), "42".into(), api.url());
+        let (status, body) = test_alert(State(web_state(Some(sink)))).await;
+        assert_eq!(status, axum::http::StatusCode::BAD_GATEWAY);
+        assert_eq!(body.0["ok"], serde_json::json!(false));
+        let err = body.0["error"].as_str().unwrap();
+        assert!(err.contains("400"), "error lacks the status: {err}");
+        assert!(!err.contains("probe:token"), "token leaked: {err}");
+    }
+}

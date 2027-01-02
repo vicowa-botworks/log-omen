@@ -12,8 +12,9 @@
 //! - [`llm`]      — OpenAI-compatible provider client + egress redaction
 //! - [`agent`]    — per-source analysis sub-agents
 //! - [`detect`]   — verdict parsing and alert routing
-//! - [`alert`]    — sinks: Telegram
+//! - [`alert`]    — routing + sinks: per-finding cooldown, Telegram
 //! - [`web`]      — axum server, REST API, SSE, embedded UI
+//! - [`scheduler`]  — runtime loop: per-source polling, checkpoints, shutdown (M1)
 
 pub mod agent;
 pub mod alert;
@@ -23,6 +24,7 @@ pub mod error;
 pub mod filter;
 pub mod llm;
 pub mod model;
+pub mod scheduler;
 pub mod source;
 pub mod state;
 pub mod tail;

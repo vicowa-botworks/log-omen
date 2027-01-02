@@ -78,9 +78,14 @@ CREATE TABLE IF NOT EXISTS kv (
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS alert_claims (
+    finding_id TEXT PRIMARY KEY,
+    claimed_at TEXT NOT NULL
+);
 "#;
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Checkpoint {
     pub source: String,
     pub inode: u64,
@@ -418,6 +423,45 @@ impl State {
         Ok(())
     }
 
+    // ---- alert cooldown ----------------------------------------------------
+
+    /// Claim a finding's alert cooldown (PLAN.md §2.8): returns `true` when
+    /// this call took the claim — the row was inserted — and `false` when the
+    /// finding already holds one. The claim IS the cooldown: one incident is
+    /// one message, durable across restarts (D-0002), and insert-if-absent
+    /// makes two concurrent routings of one finding deliver at most once.
+    pub fn claim_alert(&self, finding_id: &str) -> crate::Result<bool> {
+        let changed = self.conn().execute(
+            "INSERT INTO alert_claims (finding_id, claimed_at) VALUES (?1, ?2)
+             ON CONFLICT(finding_id) DO NOTHING",
+            params![finding_id, utc_now()],
+        )?;
+        Ok(changed > 0)
+    }
+
+    /// Release an alert claim. Used when delivery failed: a failed send is
+    /// not a sent message, so a later event for the same finding may retry.
+    pub fn release_alert(&self, finding_id: &str) -> crate::Result<()> {
+        self.conn().execute(
+            "DELETE FROM alert_claims WHERE finding_id = ?1",
+            params![finding_id],
+        )?;
+        Ok(())
+    }
+
+    /// Test/inspection helper: whether a finding holds its alert claim.
+    #[cfg(test)]
+    pub fn alert_claimed(&self, finding_id: &str) -> crate::Result<bool> {
+        Ok(self
+            .conn()
+            .query_row(
+                "SELECT 1 FROM alert_claims WHERE finding_id = ?1",
+                params![finding_id],
+                |_| Ok(true),
+            )
+            .unwrap_or(false))
+    }
+
     /// Test/inspection helper: a row count from the filters table.
     #[cfg(test)]
     pub fn filter_hits(&self, filter_id: i64) -> crate::Result<i64> {
@@ -559,6 +603,18 @@ mod tests {
         assert_eq!(f.impact, Impact::Exposure);
         assert_eq!(f.severity, Severity::Crit);
         assert_eq!(f.evidence, vec!["Failed password for root".to_string()]);
+    }
+
+    #[test]
+    fn alert_claims_are_takable_once_and_releasable() {
+        let st = State::open(None).unwrap();
+        assert!(st.claim_alert("f-1").unwrap());
+        // the claim is taken: a second sender loses the race
+        assert!(!st.claim_alert("f-1").unwrap());
+        assert!(st.alert_claimed("f-1").unwrap());
+        st.release_alert("f-1").unwrap();
+        // released: claimable again (a failed delivery may retry)
+        assert!(st.claim_alert("f-1").unwrap());
     }
 
     #[test]

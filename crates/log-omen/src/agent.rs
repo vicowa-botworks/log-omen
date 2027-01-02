@@ -173,7 +173,8 @@ impl SourceAgent {
 }
 
 /// Spawn plan: one task per source with a bounded concurrency cap. The
-/// scheduler itself lands with M1; this is the shape it will fill.
+/// source-task scheduler landed in M1 ([`crate::scheduler`]); the agent-level
+/// spawn plan (this shape, with the cap enforced) lands with M3.
 pub fn spawn_plan(sources: &[SourceConfig]) -> Vec<String> {
     sources.iter().map(|s| s.name.clone()).collect()
 }

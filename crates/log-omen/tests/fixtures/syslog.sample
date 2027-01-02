@@ -1,0 +1,5 @@
+Jan  1 00:00:01 host sshd[101]: Accepted publickey for alice from 10.0.0.5 port 52344 ssh2
+systemd[1]: Started Daily rotation of log files.
+CRON[202]: (root) CMD (/usr/libexec/logrotate)
+Jan  1 00:00:04 host sshd[105]: Failed password for invalid user admin from 10.9.9.9 port 40122 ssh2
+Jan  1 00:00:05 host kernel: [12345.678] EXT4-fs (sda1): mounted filesystem with ordered data mode
