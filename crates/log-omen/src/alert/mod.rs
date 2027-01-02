@@ -1,8 +1,12 @@
-//! Alert sinks. Telegram first (the requirement); the routing decision is
-//! made in [`crate::detect::should_alert`], sinks only deliver (PLAN.md §2.8).
+//! Alert routing and sinks. The routing decision is made in
+//! [`crate::detect::should_alert`] and applied with the per-finding cooldown
+//! in [`router::route`]; sinks only deliver (PLAN.md §2.8). Telegram first
+//! (the requirement).
 
+pub mod router;
 pub mod telegram;
 
+pub use router::{route, Routed};
 pub use telegram::TelegramSink;
 
 /// A sink that can deliver one formatted alert. Implementations must never

@@ -12,7 +12,7 @@
 //! - [`llm`]      — OpenAI-compatible provider client + egress redaction
 //! - [`agent`]    — per-source analysis sub-agents
 //! - [`detect`]   — verdict parsing and alert routing
-//! - [`alert`]    — sinks: Telegram
+//! - [`alert`]    — routing + sinks: per-finding cooldown, Telegram
 //! - [`web`]      — axum server, REST API, SSE, embedded UI
 //! - [`scheduler`]  — runtime loop: per-source polling, checkpoints, shutdown (M1)
 
