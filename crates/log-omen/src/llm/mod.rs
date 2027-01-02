@@ -115,7 +115,7 @@ pub const DEFAULT_MAX_BATCH_TOKENS: u32 = 4096;
 /// character is one character, and counting bytes would overestimate it.
 pub fn estimate_tokens(text: &str) -> u64 {
     let chars = text.chars().count() as u64;
-    (chars + 3) / 4
+    chars.div_ceil(4)
 }
 
 #[cfg(test)]
