@@ -43,6 +43,8 @@ pub fn router(web: Arc<WebState>) -> Router {
         .route("/api/events", get(api::events))
         .route("/api/findings", get(api::findings))
         .route("/api/filters", get(api::filters))
+        .route("/api/sources", get(api::sources))
+        .route("/api/providers", get(api::providers))
         .route("/ui/{*path}", get(ui_asset))
         .route("/", get(ui_index))
         .with_state(web)

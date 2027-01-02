@@ -20,11 +20,21 @@ pub async fn health() -> Json<serde_json::Value> {
 
 pub async fn status(State(web): State<Arc<WebState>>) -> Json<serde_json::Value> {
     let cfg = &web.config;
+    let counts = web.state.count_findings_by_status().unwrap_or_default();
+    let total: i64 = counts.values().sum();
     Json(serde_json::json!({
         "version": crate::VERSION,
         "uptime_secs": web.started_at.elapsed().as_secs(),
         "listen": cfg.server.listen,
+        "token_enabled": cfg.server.auth_token.is_some(),
         "sources": cfg.source.iter().map(|s| &s.name).collect::<Vec<_>>(),
+        "findings": {
+            "total": total,
+            "open": counts.get("open").copied().unwrap_or(0),
+            "acknowledged": counts.get("acknowledged").copied().unwrap_or(0),
+            "resolved": counts.get("resolved").copied().unwrap_or(0),
+            "dismissed": counts.get("dismissed").copied().unwrap_or(0),
+        },
         "providers": cfg.llm.provider.iter().map(|p| serde_json::json!({
             "name": p.name,
             "base_url": p.base_url,
@@ -36,21 +46,117 @@ pub async fn status(State(web): State<Arc<WebState>>) -> Json<serde_json::Value>
     }))
 }
 
-/// Findings list (newest first). Real data from the state store.
-pub async fn findings(State(web): State<Arc<WebState>>) -> Json<serde_json::Value> {
-    match web.state.list_findings(200) {
+/// Source listing with live read state: config shapes each source, the
+/// checkpoint shows how far the runtime has read it (`reading: null` = not
+/// polled yet) (D-0022).
+pub async fn sources(State(web): State<Arc<WebState>>) -> Json<serde_json::Value> {
+    let cfg = &web.config;
+    let checkpoints = web.state.list_checkpoints().unwrap_or_default();
+    Json(serde_json::json!({
+        "sources": cfg.source.iter().map(|s| {
+            let cp = checkpoints.iter().find(|c| c.source == s.name);
+            serde_json::json!({
+                "name": s.name,
+                "kind": format!("{:?}", s.kind).to_lowercase(),
+                "path": s.path,
+                "units": s.units,
+                "severity_floor": s.severity_floor.map(|sev| sev.as_str()),
+                "provider": s.provider,
+                "auto_promote": s.auto_promote,
+                "reading": cp.map(|c| serde_json::json!({
+                    "inode": c.inode,
+                    "offset": c.offset,
+                    "cursor": c.cursor,
+                    "last_ts": c.last_ts,
+                })),
+            })
+        }).collect::<Vec<_>>(),
+    }))
+}
+
+/// Provider listing, masks only: a key is write-only by construction (D-0005).
+/// `used_by` names the sources routed to each provider.
+pub async fn providers(State(web): State<Arc<WebState>>) -> Json<serde_json::Value> {
+    let cfg = &web.config;
+    Json(serde_json::json!({
+        "default_provider": cfg.llm.default_provider,
+        "providers": cfg.llm.provider.iter().map(|p| serde_json::json!({
+            "name": p.name,
+            "base_url": p.base_url,
+            "model": p.model,
+            "api_key": mask_opt(cfg.provider_key(p).as_deref()),
+            "timeout_secs": p.timeout_secs,
+            "max_batch_tokens": p.max_batch_tokens,
+            "used_by": cfg.source.iter()
+                .filter(|s| s.provider.as_deref() == Some(p.name.as_str()))
+                .map(|s| &s.name)
+                .collect::<Vec<_>>(),
+        })).collect::<Vec<_>>(),
+    }))
+}
+
+/// Findings list (newest first), optionally `?status=`-filtered. Real data
+/// from the state store.
+pub async fn findings(
+    State(web): State<Arc<WebState>>,
+    axum::extract::Query(params): axum::extract::Query<std::collections::HashMap<String, String>>,
+) -> Json<serde_json::Value> {
+    let limit = params
+        .get("limit")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(200)
+        .min(1000);
+    match web
+        .state
+        .list_findings_filtered(params.get("status").map(String::as_str), limit)
+    {
         Ok(list) => Json(serde_json::json!({"findings": list})),
         Err(e) => Json(serde_json::json!({"error": format!("{e}")})),
     }
 }
 
-/// Filter rules listing — the store is the source of truth once M2 lands;
-/// M0 reports the engine's builtin count from config defaults.
+/// Filter rules as one list: builtin rules (from code, `id: null`) plus
+/// stored rows (learned/operator). M2 made the store the source of truth for
+/// anything not builtin (D-0022).
 pub async fn filters(State(web): State<Arc<WebState>>) -> Json<serde_json::Value> {
+    let builtin: Vec<serde_json::Value> = crate::filter::builtin_rules()
+        .unwrap_or_default()
+        .iter()
+        .map(|r| {
+            serde_json::json!({
+                "id": null,
+                "source": r.source,
+                "kind": format!("{:?}", r.kind).to_lowercase(),
+                "pattern": r.pattern,
+                "status": format!("{:?}", r.status).to_lowercase(),
+                "author": format!("{:?}", r.author).to_lowercase(),
+                "hits": r.hits,
+                "justification": r.justification,
+            })
+        })
+        .collect();
+    let stored: Vec<serde_json::Value> = web
+        .state
+        .list_filters()
+        .unwrap_or_default()
+        .iter()
+        .map(|r| {
+            serde_json::json!({
+                "id": r.id,
+                "source": r.source,
+                "kind": r.kind,
+                "pattern": r.pattern,
+                "status": r.status,
+                "author": r.author,
+                "hits": r.hits,
+                "justification": r.justification,
+            })
+        })
+        .collect();
     Json(serde_json::json!({
-        "rules": [],
-        "note": "rule management lands with M2 (PLAN.md §4)",
+        "rules": builtin.into_iter().chain(stored).collect::<Vec<_>>(),
         "dedup_window_secs": web.config.filter.dedup_window_secs,
+        "auto_promote_threshold": web.config.filter.auto_promote_threshold,
     }))
 }
 

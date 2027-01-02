@@ -34,9 +34,9 @@ fn finding(id: &str, summary: &str) -> Finding {
 }
 
 /// Boot the router on an ephemeral loopback port; returns the base URL.
-async fn spawn_web(state: Arc<State>, events: EventBus) -> String {
+async fn spawn_web(state: Arc<State>, events: EventBus, config: Config) -> String {
     let web = Arc::new(WebState {
-        config: Arc::new(Config::default()),
+        config: Arc::new(config),
         state,
         events,
         started_at: std::time::Instant::now(),
@@ -49,13 +49,22 @@ async fn spawn_web(state: Arc<State>, events: EventBus) -> String {
     format!("http://{addr}")
 }
 
+async fn get_json(base: &str, path: &str) -> serde_json::Value {
+    reqwest::get(format!("{base}{path}"))
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap()
+}
+
 #[tokio::test]
 async fn persisted_finding_streams_as_sse_finding_new() {
     // The production wiring (main.rs): one bus shared by the store and the
     // web server, so a persisted finding reaches the stream.
     let bus = EventBus::new(8);
     let state = Arc::new(State::open_with_events(None, bus.clone()).unwrap());
-    let base = spawn_web(state.clone(), bus).await;
+    let base = spawn_web(state.clone(), bus, Config::default()).await;
 
     // Connect the SSE stream before persisting: broadcast does not replay
     // to late subscribers, so the wire proof must be listening when the
@@ -132,4 +141,73 @@ async fn persisted_finding_streams_as_sse_finding_new() {
         .unwrap();
     assert_eq!(body["findings"][0]["id"], "f-1");
     assert_eq!(body["findings"][0]["source"], "syslog");
+}
+
+#[tokio::test]
+async fn read_endpoints_report_live_state() {
+    use log_omen::config::{ProviderConfig, SourceConfig, SourceKind};
+    use log_omen::state::Checkpoint;
+
+    let mut config = Config::default();
+    config.source.push(SourceConfig {
+        name: "syslog".into(),
+        kind: SourceKind::File,
+        path: Some("/var/log/syslog".into()),
+        ..Default::default()
+    });
+    let provider = ProviderConfig {
+        name: "local".into(),
+        base_url: "http://127.0.0.1:11434/v1".into(),
+        model: "llama3".into(),
+        api_key: Some("super-secret".into()),
+        ..Default::default()
+    };
+    config.llm.provider.push(provider);
+
+    let bus = EventBus::new(8);
+    let state = Arc::new(State::open_with_events(None, bus.clone()).unwrap());
+    let base = spawn_web(state.clone(), bus, config).await;
+
+    // sources: config shapes them; nothing polled yet → reading: null.
+    let body = get_json(&base, "/api/sources").await;
+    let src = &body["sources"][0];
+    assert_eq!(src["name"], "syslog");
+    assert_eq!(src["kind"], "file");
+    assert!(src["reading"].is_null());
+
+    // once a checkpoint exists, the read state shows up.
+    state
+        .save_checkpoint(&Checkpoint {
+            source: "syslog".into(),
+            inode: 7,
+            offset: 4096,
+            cursor: None,
+            last_ts: None,
+        })
+        .unwrap();
+    let body = get_json(&base, "/api/sources").await;
+    assert_eq!(body["sources"][0]["reading"]["offset"], 4096);
+
+    // providers: keys are write-only — mask only (D-0005).
+    let body = get_json(&base, "/api/providers").await;
+    let key = body["providers"][0]["api_key"].as_str().unwrap();
+    assert_ne!(key, "super-secret", "secret leaked unmasked");
+    assert!(key != "(not set)");
+
+    // filters: builtin rules from code plus stored rows, as one list.
+    let body = get_json(&base, "/api/filters").await;
+    let rules = body["rules"].as_array().unwrap();
+    assert!(
+        rules
+            .iter()
+            .any(|r| r["author"] == "builtin" && r["id"].is_null()),
+        "builtin rules missing: {rules:?}"
+    );
+
+    // findings: ?status= filters the lifecycle state.
+    state.insert_finding(&finding("f-1", "ssh burst")).unwrap();
+    let body = get_json(&base, "/api/findings?status=open").await;
+    assert_eq!(body["findings"].as_array().unwrap().len(), 1);
+    let body = get_json(&base, "/api/findings?status=resolved").await;
+    assert_eq!(body["findings"].as_array().unwrap().len(), 0);
 }

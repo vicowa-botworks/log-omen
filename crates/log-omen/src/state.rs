@@ -80,6 +80,20 @@ pub struct Checkpoint {
     pub last_ts: Option<String>,
 }
 
+/// A stored filter rule row (the `filters` table). Builtin rules are not
+/// rows; the web layer presents both as one list (D-0022).
+#[derive(Debug, Clone, Serialize)]
+pub struct SavedFilter {
+    pub id: i64,
+    pub source: Option<String>,
+    pub kind: String,
+    pub pattern: String,
+    pub status: String,
+    pub author: String,
+    pub hits: i64,
+    pub justification: Option<String>,
+}
+
 pub struct State {
     conn: Mutex<Connection>,
     /// Runtime event bus; `None` for store-only uses (`check-config`, unit
@@ -204,13 +218,17 @@ impl State {
     }
 
     pub fn list_findings(&self, limit: usize) -> crate::Result<Vec<Finding>> {
+        self.list_findings_filtered(None, limit)
+    }
+
+    /// Findings list, optionally filtered to one lifecycle status.
+    pub fn list_findings_filtered(
+        &self,
+        status: Option<&str>,
+        limit: usize,
+    ) -> crate::Result<Vec<Finding>> {
         let conn = self.conn();
-        let mut stmt = conn.prepare(
-            "SELECT id, source, category, severity, impact, summary, evidence, action,
-                    confidence, status, created_at, updated_at
-             FROM findings ORDER BY created_at DESC LIMIT ?1",
-        )?;
-        let rows = stmt.query_map(params![limit as i64], |row| {
+        let map = |row: &rusqlite::Row| {
             let evidence_json: String = row.get(6)?;
             Ok(Finding {
                 id: row.get(0)?,
@@ -226,9 +244,28 @@ impl State {
                 created_at: row.get(10)?,
                 updated_at: row.get(11)?,
             })
-        })?;
-        rows.collect::<rusqlite::Result<Vec<_>>>()
-            .map_err(Into::into)
+        };
+        const COLS: &str = "SELECT id, source, category, severity, impact, summary, evidence, \
+                            action, confidence, status, created_at, updated_at FROM findings";
+        let rows: Vec<Finding> = match status {
+            Some(s) => {
+                let sql = format!("{COLS} WHERE status = ?1 ORDER BY created_at DESC LIMIT ?2");
+                let mut stmt = conn.prepare(&sql)?;
+                let rows = stmt
+                    .query_map(params![s, limit as i64], map)?
+                    .collect::<rusqlite::Result<Vec<_>>>()?;
+                rows
+            }
+            None => {
+                let sql = format!("{COLS} ORDER BY created_at DESC LIMIT ?1");
+                let mut stmt = conn.prepare(&sql)?;
+                let rows = stmt
+                    .query_map(params![limit as i64], map)?
+                    .collect::<rusqlite::Result<Vec<_>>>()?;
+                rows
+            }
+        };
+        Ok(rows)
     }
 
     // ---- filters -----------------------------------------------------------
@@ -276,6 +313,63 @@ impl State {
             params![filter_id, by, utc_now()],
         )?;
         Ok(())
+    }
+
+    /// All stored filter rules, oldest first. Builtin rules live in code
+    /// (`crate::filter::builtin_rules`) and are not rows here; the web layer
+    /// presents both as one list (D-0022).
+    pub fn list_filters(&self) -> crate::Result<Vec<SavedFilter>> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare(
+            "SELECT id, source, kind, pattern, status, author, hits, justification
+             FROM filters ORDER BY id",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            Ok(SavedFilter {
+                id: row.get(0)?,
+                source: row.get(1)?,
+                kind: row.get(2)?,
+                pattern: row.get(3)?,
+                status: row.get(4)?,
+                author: row.get(5)?,
+                hits: row.get(6)?,
+                justification: row.get(7)?,
+            })
+        })?;
+        rows.collect::<rusqlite::Result<Vec<_>>>()
+            .map_err(Into::into)
+    }
+
+    /// Every source's checkpoint, in source-name order: the live read state
+    /// behind `/api/sources` and `/api/status` (D-0022).
+    pub fn list_checkpoints(&self) -> crate::Result<Vec<Checkpoint>> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare(
+            "SELECT source, inode, offset, cursor, last_ts FROM checkpoints ORDER BY source",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            Ok(Checkpoint {
+                source: row.get(0)?,
+                inode: row.get(1)?,
+                offset: row.get(2)?,
+                cursor: row.get(3)?,
+                last_ts: row.get(4)?,
+            })
+        })?;
+        rows.collect::<rusqlite::Result<Vec<_>>>()
+            .map_err(Into::into)
+    }
+
+    /// Finding counts keyed by lifecycle status (D-0022).
+    pub fn count_findings_by_status(
+        &self,
+    ) -> crate::Result<std::collections::HashMap<String, i64>> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare("SELECT status, COUNT(*) FROM findings GROUP BY status")?;
+        let rows = stmt.query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
+        })?;
+        Ok(rows.filter_map(Result::ok).collect())
     }
 
     /// Test/inspection helper: a row count from the filters table.
@@ -434,6 +528,51 @@ mod tests {
             }
             other => panic!("expected finding_new, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn list_filters_checkpoints_and_status_counts() {
+        let st = State::open(None).unwrap();
+        st.insert_filter(Some("auth"), "contains", "x", "proposed", "learned", None)
+            .unwrap();
+        st.insert_filter(None, "regex", "y", "active", "builtin", None)
+            .unwrap();
+        let filters = st.list_filters().unwrap();
+        assert_eq!(filters.len(), 2);
+        assert_eq!(filters[0].pattern, "x");
+        assert_eq!(filters[1].author, "builtin");
+
+        st.save_checkpoint(&Checkpoint {
+            source: "auth".into(),
+            inode: 1,
+            offset: 2,
+            cursor: None,
+            last_ts: None,
+        })
+        .unwrap();
+        st.save_checkpoint(&Checkpoint {
+            source: " syslog".into(),
+            inode: 3,
+            offset: 4,
+            cursor: None,
+            last_ts: None,
+        })
+        .unwrap();
+        let cps = st.list_checkpoints().unwrap();
+        assert_eq!(cps.len(), 2);
+        assert_eq!(cps[0].source, " syslog"); // ordered by source name
+
+        st.insert_finding(&sample_finding("a")).unwrap();
+        st.insert_finding(&sample_finding("b")).unwrap();
+        let counts = st.count_findings_by_status().unwrap();
+        assert_eq!(counts.get("open"), Some(&2));
+
+        let open = st.list_findings_filtered(Some("open"), 10).unwrap();
+        assert_eq!(open.len(), 2);
+        assert!(st
+            .list_findings_filtered(Some("resolved"), 10)
+            .unwrap()
+            .is_empty());
     }
 
     #[test]
