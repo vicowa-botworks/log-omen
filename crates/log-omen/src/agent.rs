@@ -63,7 +63,7 @@ pub enum AnalysisOutcome {
 /// and emoji cost more tokens per UTF-8 byte than 1/4. Both are accepted:
 /// the estimate only decides where batches break.
 pub fn estimate_tokens(text: &str) -> usize {
-    (text.len() + 3) / 4
+    text.len().div_ceil(4)
 }
 
 /// Split surviving lines into batches whose estimated text stays within
