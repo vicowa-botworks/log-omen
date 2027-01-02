@@ -29,6 +29,7 @@ export class LoApp extends HTMLElement {
   }
 
   async _boot() {
+    this._findings = [];
     await this._loadStatus();
     await this._loadFindings();
     this._subscribe();
@@ -49,7 +50,8 @@ export class LoApp extends HTMLElement {
     try {
       const res = await fetch("/api/findings");
       const data = await res.json();
-      this._renderFindings(data.findings ?? []);
+      this._findings = data.findings ?? [];
+      this._renderFindings(this._findings);
     } catch {
       /* status bar already reflects the failure */
     }
@@ -70,6 +72,19 @@ export class LoApp extends HTMLElement {
     const es = new EventSource("/api/events");
     es.addEventListener("heartbeat", () => {
       this._bar.connected = true;
+    });
+    es.addEventListener("finding_new", (ev) => {
+      this._bar.connected = true;
+      const finding = JSON.parse(ev.data).finding;
+      // Newest first, deduped by id: a resync may re-deliver what we have.
+      if (!this._findings.some((f) => f.id === finding.id)) {
+        this._findings.unshift(finding);
+        this._renderFindings(this._findings);
+      }
+    });
+    es.addEventListener("resync", () => {
+      // The stream dropped events (subscriber lagged): re-fetch the full
+      // list rather than render a silently incomplete one.
       this._loadFindings();
     });
     es.onerror = () => {
