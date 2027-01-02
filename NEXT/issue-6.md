@@ -1,4 +1,4 @@
-# issue-6 — continue_branch:19 tick: PR #19 open at this head, CI green; the owed read-back is discharged
+# issue-6 — continue_branch:19 re-dispatch: ledger re-verified at this head — nothing owed; PR #19 open, CI green; PR-body registration finding filed (issue #22)
 
 ## What the unclaimed:6 tick shipped (this round, kept verbatim)
 
@@ -30,8 +30,10 @@
   OPEN, MERGEABLE, mergeStateStatus BLOCKED, reviewDecision empty, reviews
   `[]`. No review exists at all, so the push spent no approval and there
   is nothing to answer. CI `test` is SUCCESS on `85cbcca` (run 53263231881,
-  completed 2027-01-02T06:59:01Z). Requesting a reviewer is not a unit
-  verb — the supervisor's poke path owns it.
+  completed 2027-01-02T06:59:01Z) [corrected by the re-dispatch below: head
+  has since moved to `c6c6aa3` — this page's own commit, pushed by that
+  tick — and CI re-ran green on it, run 53268077192]. Requesting a reviewer
+  is not a unit verb — the supervisor's poke path owns it.
 - No comments on issue #6 or PR #19 (`abox issue-comments`, both empty):
   no verdict, no question, no thread left unread.
 - The scope claims behind this branch's deferrals were re-measured against
@@ -54,7 +56,60 @@
   PR #19 is open, updated at this head, CI green. No code changed this
   round; docs only.
 
-## What is still owed (scope calls carried forward, unchanged)
+## What the continue_branch:19 re-dispatch measured (2027-01-02, later in the same unit)
+
+The dispatch re-offered this branch on the premise that this page still
+declares outstanding unit work at this head. It does not, and neither the
+dispatch nor the page was taken on trust: every carried claim was
+re-measured against live state before this section was written.
+
+- **PR #19** re-read at head `c6c6aa3` (local HEAD = `origin/issue-6` at
+  measurement; this docs-only round moves head one commit forward): OPEN,
+  `mergeable: MERGEABLE`, `mergeStateStatus: BLOCKED`, `reviewDecision:
+  ""`, `reviews: []`, CI `test` SUCCESS at `c6c6aa3` (run 53268077192 —
+  newer than the run named in the section above; that round's docs push
+  re-ran it green). Comments on #19: none. Comments on #6: none. No
+  approval exists to spend, nothing to answer.
+- **origin/main moved** since the section above: `4275cc7` (PR #10 merged
+  — docs only: DECISIONS D-0019/D-0020 and two NEXT pages). `git diff
+  --stat` from the merge base `eb3ef56` to origin/main: 7 files, all
+  DECISIONS/NEXT docs, zero overlap with this branch's files — consistent
+  with the API's MERGEABLE. No conflict work is owed.
+- **The carried scope premises re-measured, all hold**: `lo-settings`
+  exists nowhere (origin/main and origin/issue-5 UI file lists identical —
+  the #5 deferral rests on #6's own "Depends on" line, still in #6's
+  body); `main.rs` still carries no agent wiring; `transition_finding` on
+  origin/main still has test-only callers; #4's detection loop is still
+  unlanded.
+- **The dispatch premise adjudicated item by item**: the "What is still
+  owed" section carries scope adjudications (which ticket each item
+  belongs to), not unit work at this head. (1) settings UI → #5's
+  component, per #6's dependency line; (2) runtime callers → #4/#5's
+  seam, not landable on this branch alone; (3) #17's producer hook → not
+  part of #6's stated scope; (4) the read-back → discharged by the section
+  above and re-verified here. None is work for this branch. The ledger's
+  conclusion stands: no unit work remains owed at this head.
+
+**Finding (new; confirmed by the repo's own checker)**: PR #19's body
+names #6 bare — no closing keyword, no `Refs`/`Part of` line.
+`check-close-verb.py` over the live body with `--branch issue-6` answers
+`REFUSED, branch issue-6 claims #6, named with nothing` (rc=1) — the #457
+leg: "a bare `#N` is a link and registers with no queue." Measured
+consequences: triage's CLAIM_RE (triage.sh:402) needs a verb adjacent to
+the number, so the open PR registers no claim on #6; merging #19 closes
+nothing; `factory_verify_closure` writes no verdict; and #6 reads as
+undelivered and is re-offered after the merge — #454's measured pattern.
+The repo's convention for partial delivery is a `Refs #N` line (PR #14:
+"Refs #5."; PR #18: "Refs #8 — part of #8 only"); #19 has neither. The
+honest registration is `Refs #6` (the settings-UI half of scope items 3–4
+stays #5's), not a closer — #6's declared dependency is unlanded. A body
+edit is refused to units, so the finding is surfaced, not fixed here:
+gap issue #22 filed, PR comment on #19, and this page carries it until a
+human or supervisor lands the body edit. Until then, expect #6 to be
+re-offered after the merge; the re-offered tick walks the
+already-satisfied path (#3419), it does not re-cut code.
+
+## What is still owed (scope calls carried forward; one new item this round)
 
 - The settings UI half of #6 — token/chat fields and the send-test button
   in lo-settings — is issue #5's scope (the lo-settings component does not
@@ -77,6 +132,16 @@
   SUCCESS, MERGEABLE, and nothing to answer. If a review is ever filed and
   a new head then lands, the same read-back applies again — approvals do
   not survive a new head in this repo.
+- **New this round — PR #19 body registration (human/supervisor action; a
+  unit tick cannot fix it)**: the live body names #6 bare, so the open PR
+  registers no claim and the merge closes nothing (checker REFUSED, rc=1 —
+  evidence and consequences in the re-dispatch section above; gap issue
+  #22; PR comment on #19). The fix is a body edit: `Refs #6` plus what
+  stays unfinished (the settings-UI half of scope items 3–4, owed to #5 by
+  this ticket's own "Depends on" line) — or a documented keyword touching
+  the number if the ticket is judged fully delivered by the merge. Body
+  edits are refused to units (the edit verb adds labels only), so the
+  finding is surfaced, not fixed.
 
 ## Constraints a stranger would break
 
