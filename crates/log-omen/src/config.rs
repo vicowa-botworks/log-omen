@@ -414,6 +414,8 @@ dedup_window_secs = 600
         assert_eq!(cfg.filter.auto_promote_threshold, 50);
         assert!(!cfg.source[0].auto_promote);
         assert_eq!(cfg.llm.provider[0].timeout_secs, Some(120));
+        // redaction is on unless a provider opts out (D-0005)
+        assert_eq!(cfg.llm.provider[0].redact, None);
         assert_eq!(cfg.runtime.poll_interval_secs, 5);
     }
 
