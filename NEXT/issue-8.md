@@ -910,6 +910,92 @@ owned by another unit or by the operator, each still measuring as owed:
   the supervisor's merge and the operator's clean-VM exit criterion; there is
   no further unit work here until then.
 
+## Tick-15 re-verification (2027-01-02, unit `continue_branch:18`)
+
+This tick's dispatch premise — that this page still declares outstanding
+unit work at the current head — contradicted the page's own tick-4/5/6/7/8/9/10/11/12/13/14
+verdicts. Per the standing rule neither side is authoritative, so every
+carried claim was re-measured against live state before this edit. Verdict:
+the tick-14 verdict holds at head `83da17e` — no unit work is outstanding on
+this branch, and every owed-list item above remains a deliberate deferral
+owned by another unit or by the operator, each still measuring as owed:
+
+- The head moved since tick-14's verification only by tick-14's own page
+  commit: HEAD `83da17e` = `origin/issue-8` (fetched with `git fetch --prune
+  origin` this tick); tick-14 verified at `6fb56d8`, and `83da17e` is the
+  docs-only page commit that followed (`git log --oneline 6fb56d8..83da17e`
+  is that one commit, touching only `NEXT/issue-8.md`) — the same pattern
+  tick-5 recorded at `b79fad8`. `origin/main` still `4275cc7`, merge-base
+  still `eb3ef56`, the nine commits between them unchanged (`git rev-list
+  --count` re-measured this tick), and the API reports `mergeable=MERGEABLE`
+  — no sync commit is owed; merge order stays the supervisor's. File overlap
+  re-measured from the trees this tick (`git diff --name-only` both sides,
+  `comm`): `eb3ef56..origin/main` touches only `DECISIONS/` and `NEXT/`
+  files (seven) — and its intersection with this branch's 20-file changed set
+  is empty.
+- Runtime wiring: `StubDetector` is still the runtime detector
+  (`scheduler.rs:53` "pub trait Detector: Send {", `scheduler.rs:60` "pub
+  struct StubDetector {", instantiated at `scheduler.rs:199` "let mut detector
+  = StubDetector::default();" — all three coordinates re-read with `sed` this
+  tick), and `SourceAgent` / `analyze_batch` have zero references outside
+  `agent.rs` — measured on this branch AND on `origin/main` (`git grep` over
+  the remote ref, rc=1 on both sides). `AgentDetector` — PR #23's seam —
+  still has zero hits on `origin/main` (rc=1), re-confirming the deferrals'
+  owner has not landed. The outage buffer, the `estimate_tokens`
+  consolidation and the batcher/boundary reconciliation stay owed to the unit
+  that wires the runtime; "do not build unused" stands.
+- The deferrals' owner is still in flight but has not landed: PR #23 (issue
+  #4) now reads head `173549f` (tick-14 read `3d6b9fa`), `state=OPEN`,
+  `mergeStateStatus=BLOCKED`, `reviews: []`, `reviewDecision` empty — and its
+  CI `test` on the head is SUCCESS (run 53313749063, completed
+  2027-01-02T14:56:14Z). `origin/main` carries none of it; the deferrals stay
+  with that unit.
+- Both `estimate_tokens` copies still present: `agent.rs:65` "pub fn
+  estimate_tokens(text: &str) -> usize {" and `llm/mod.rs:116` "pub fn
+  estimate_tokens(text: &str) -> u64 {".
+- The batcher single-line exception still at `agent.rs:73` "A single line over
+  budget alone still forms its own batch"; D-0031's boundary is still the last
+  gate (the redaction pass applies inside `OpenAiClient::chat` at
+  `llm/openai.rs:46` "let (system, user) = if redaction_applies(&self.provider)
+  {"), so the policy tension is recorded, not live.
+- D-0013's agent-side redaction pass still at `agent.rs:147` "if
+  self.provider.redact.unwrap_or(true) {" — still redundant with the client
+  boundary, still left to a dedicated unit, not required for any PR to land.
+- Issue #20 still OPEN from the API (`closedAt: null`) — separate UI-only work
+  with its own ticket. Issue #8 still OPEN (`closedAt: null`) and its comment
+  thread is still empty (read this tick via `abox issue-comments`:
+  `{"comments":[]}`): no new human verdict or directive since the tick-1 body.
+- The exit criterion (clean-VM install) remains an operator action; this box
+  runs as uid 1000 (measured this tick) — no root, no systemd session — so
+  nothing here narrows the constraint further.
+- PR #18 read back from the API before push: OPEN, head `83da17e`, CI `test`
+  SUCCESS on the head (run 53312175595, completed 2027-01-02T14:42:27Z),
+  `reviews: []`, `reviewDecision` empty, `mergeStateStatus: BLOCKED`,
+  `mergeable=MERGEABLE`. The review-request read (`abox pr-review-requests`)
+  shows `users: []` and the `workers` team holding the request — the same hold
+  ticks 6-14 recorded; an empty `reviewDecision` is not "nobody was ever
+  asked". The reviewer ask stays the supervisor's path. Title and body still
+  carry the tick-1 wording; both edit routes remain blocked by the broker shim
+  (tick-4's measurement stands, not re-probed because a probe that succeeded
+  would edit state this unit may not), so the PR comments remain the live
+  state record.
+- Open-PR sweep this tick (`gh pr list --state open`): five open PRs (#14,
+  #17, #18, #19, #23), every `reviewDecision` empty — none approved, none
+  merged ahead of this branch.
+- Gate: `make verify` green on this tick's tree (docs-only change) — rc=0
+  across fmt-check, clippy `-D warnings` and the full workspace test suite.
+- This tick adds this page section and one PR comment; no code changed, no
+  decision allocated — re-verifying recorded deferrals against live state is
+  not a new judgement call (tick-4 set the precedent, ticks 5-14 repeated it).
+- Finding for the supervisor, reinforced: this is the FIFTEENTH consecutive
+  tick dispatched with a premise this page's own verdicts refute. The dispatch
+  appears to read the "What is still owed" heading as outstanding unit work on
+  this branch; those items are deliberate deferrals owned by the operator, by
+  issue #20, or by the runtime-wiring unit (PR #23, still open, CI green at
+  its head `173549f`). The branch's code scope is complete and lands pending
+  the supervisor's merge and the operator's clean-VM exit criterion; there is
+  no further unit work here until then.
+
 ## Constraints a stranger would break
 
 - Do not move the redaction pass back to callers or to `agent.rs` only: the
