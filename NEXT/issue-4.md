@@ -515,3 +515,76 @@ Still owed after this section, unchanged:
 - The D-0015 structural-rotation-test rule still stands
   (NEXT/issue-3-checks-failing.md): never unlink+create in a rotation
   test.
+
+## Re-verification (2027-01-02, eighth dispatch of `continue_branch:23`)
+
+The dispatch was re-issued an eighth time with the same premise ("the ledger
+still declares outstanding unit work at this head"). At HEAD `3d6b9fd`
+(= `origin/issue-4`, fetched with `git fetch --prune origin` this tick; the
+branch has not moved since the seventh-dispatch note committed and pushed)
+the premise is again refuted — no unit work is outstanding on this branch,
+and every owed-list item above remains a recorded deferral owned by another
+unit, another ticket, or the operator:
+
+- Branch: 15 ahead / 0 behind `origin/main` (`4275cc7`, merge-base = trunk
+  head); no sync owed. (The seventh-dispatch section's "14 ahead" was the
+  count at `b322f7e`, before this branch's own seventh-dispatch note
+  `3d6b9fd`.)
+- PR #23 read back from the API this tick: OPEN, head `3d6b9fd` (= local
+  HEAD), CI `test` SUCCESS on this head (run `53310422731`, completed
+  2027-01-02T14:27:18Z — superseding the `b322f7e` run `53307263731` the
+  seventh-dispatch section records), `reviews: []`, `reviewDecision` empty,
+  `mergeable: MERGEABLE`, `mergeStateStatus: BLOCKED`. The review-request
+  read (`abox pr-review-requests`) shows team `workers` holding and no
+  users — the empty `reviewDecision` is the team-hold shape, not "nobody
+  asked". The reviewer ask and the merge stay the supervisor's path.
+- Code re-measured at this head: `estimate_tokens` still exactly one copy
+  (`crates/log-omen/src/agent.rs:73` "pub fn estimate_tokens(text: &str)
+  -> usize {", bytes/4 via `text.len().div_ceil(4)`); `transition_finding`
+  (`crates/log-omen/src/state.rs:280` "pub fn transition_finding(") still
+  has no runtime caller anywhere in the workspace — every call site sits
+  inside `state.rs`'s `mod tests` (opens at `state.rs:550` "mod tests {")
+  plus the doc comment at `crates/log-omen/src/agent.rs:361` "No runtime
+  call site exists yet"; `DECISIONS/D-0040.md:28` "with M4 passing it to
+  `transition_finding` — concretely:" still assigns the call site to M4.
+  #5 (M4) and #6 (M5) both still read OPEN from the API. `spawn_all` still
+  resolves the real detector via `Config::provider_for`
+  (`crates/log-omen/src/scheduler.rs:236` "let mut detector: Box<dyn
+  Detector> = match config.provider_for(&source) {");
+  `crates/log-omen/tests/detection_loop.rs` still carries its 5
+  `#[tokio::test]` tests. The `issue-8` commits the consolidation item
+  names (`7911429` / `97c4591`) exist in this clone but are not ancestors
+  of this head — nothing to consolidate on this branch.
+- Issues #4, #5, #6, #12, #16 all read OPEN from the API this tick. Issue
+  #4's comment thread is empty (read via `gh issue view 4 --comments`);
+  PR #23's thread could NOT be re-read this tick: the gh shim's `pr-view`
+  does not carry comments and abox exposes no `pr-comments` verb (verb list
+  measured this tick), so the thread's last-known state is the seven prior
+  ticks' comments per the seventh-dispatch section. No new human verdict or
+  directive is reachable on either thread from this box; if one was posted
+  on PR #23 it is invisible to units here — worth noting for whoever
+  monitors the thread from the web UI.
+- The checks-failing disposition (D-0041) remains fully delivered: CI
+  `test` reads SUCCESS on the current head and no failure has recurred
+  since the Correction section.
+- `make verify` re-measured green on `3d6b9fd` before this edit (fmt-check,
+  clippy `-D warnings`, all test binaries ok) — the docs-only diff carries
+  no risk to the gate, and the gate's verdict is recorded here at the
+  pre-edit head so the push below moves only this page.
+- This tick appends this section and one PR comment; no code changed, no
+  decision allocated — re-verifying recorded deferrals against live state
+  is not a new judgement call (the precedent the prior sections cite).
+
+Still owed after this section, unchanged:
+
+- PR #23 review and merge — supervisor verbs; the team `workers` review
+  request stands and this push spends no review because none was filed.
+- The broker `run-logs`/`run-view` numeric-validation defect (11-digit run
+  IDs rejected) — operator/infra; until it is fixed no run's logs can be
+  read from this box.
+- The PR-comment-thread read gap measured above (no `pr-comments` verb on
+  this box) — operator/infra; issue threads are readable via
+  `issue-comments`, PR threads are not.
+- #16 (tailer flake), #12 (inode-reuse skip), the M4 transition call
+  site, and the `estimate_tokens` consolidation remain the recorded
+  deferrals they are; none is issue-4 unit work.
