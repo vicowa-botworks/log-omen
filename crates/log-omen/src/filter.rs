@@ -115,9 +115,14 @@ impl FilterRule {
     }
 
     fn matches(&self, line: &LogLine) -> bool {
-        if self.status != RuleStatus::Active {
-            return false;
-        }
+        self.status == RuleStatus::Active && self.matches_line(line)
+    }
+
+    /// Pattern and source match only — the status gate stays out. The engine
+    /// keeps it (an inactive rule suppresses nothing); the learning loop
+    /// counts hits on `proposed` rules, which by definition are not active
+    /// yet (D-0028).
+    pub fn matches_line(&self, line: &LogLine) -> bool {
         if let Some(src) = &self.source {
             if &line.source != src {
                 return false;
@@ -129,6 +134,20 @@ impl FilterRule {
                 .compiled
                 .as_ref()
                 .is_some_and(|re| re.is_match(&line.raw)),
+        }
+    }
+}
+
+impl std::str::FromStr for RuleKind {
+    type Err = crate::Error;
+
+    /// Parse the wire name ("regex"/"contains") — the same names the rule
+    /// rows carry and the proposal contract asks the model for.
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s {
+            "regex" => Ok(RuleKind::Regex),
+            "contains" => Ok(RuleKind::Contains),
+            other => Err(crate::Error::Filter(format!("unknown rule kind {other:?}"))),
         }
     }
 }
@@ -174,8 +193,10 @@ impl FilterEngine {
 
     /// Fingerprint for dedup: severity + source + message with digits and
     /// whitespace-run normalized, so "17 sessions opened" and "3 sessions
-    /// opened" collapse to one fingerprint.
-    fn fingerprint(line: &LogLine) -> String {
+    /// opened" collapse to one fingerprint. Public because the learning loop
+    /// (learn.rs) clusters by the same identity the dedup window computes —
+    /// one fingerprint definition, not two that could drift (D-0028).
+    pub fn fingerprint(line: &LogLine) -> String {
         let mut out = String::new();
         out.push_str(line.severity.map(|s| s.as_str()).unwrap_or("none"));
         out.push('\u{1f}');

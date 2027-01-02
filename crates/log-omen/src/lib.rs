@@ -9,6 +9,7 @@
 //! - [`source`]   — log sources: journald and files
 //! - [`tail`]     — incremental, rotation-aware read planning
 //! - [`filter`]   — noise pipeline: severity floor, dedup window, rule engine
+//! - [`learn`]    — noise learning: proposal loop, D-0006 gate, auto-promote
 //! - [`llm`]      — OpenAI-compatible provider client + egress redaction
 //! - [`agent`]    — per-source analysis sub-agents
 //! - [`detect`]   — verdict parsing and alert routing
@@ -22,6 +23,7 @@ pub mod config;
 pub mod detect;
 pub mod error;
 pub mod filter;
+pub mod learn;
 pub mod llm;
 pub mod model;
 pub mod scheduler;
