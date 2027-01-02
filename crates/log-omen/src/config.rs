@@ -180,12 +180,19 @@ pub struct RuntimeConfig {
     /// once immediately at startup, then every `poll_interval_secs` until
     /// shutdown.
     pub poll_interval_secs: u64,
+    /// Seconds between noise-learning passes per source (PLAN.md §2.4,
+    /// issue #7 scope item 2). Separate from `poll_interval_secs` on
+    /// purpose: learning is a batch pass over the dedup window, not
+    /// per-poll work. Default 300 — one pass per `filter.dedup_window_secs`
+    /// window, so each pass sees a full window's worth of recurrence.
+    pub learn_interval_secs: u64,
 }
 
 impl Default for RuntimeConfig {
     fn default() -> Self {
         Self {
             poll_interval_secs: 5,
+            learn_interval_secs: 300,
         }
     }
 }
