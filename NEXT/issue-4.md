@@ -184,6 +184,55 @@ another ticket, or the operator:
   decision allocated — re-verifying recorded deferrals against live state
   is not a new judgement call (the precedent the prior sections cite).
 
+## Checks-failing dispatch (2027-01-02, unit `checks_failing:23`)
+
+The dispatch named PR #23's failing check ("a check concluded failure
+(BLOCKED)"). Measured at head `28463c3` before any edit:
+
+- PR #23 read back from the API: OPEN, head `28463c3` (= local HEAD after
+  `git fetch --prune origin`), `mergeable: MERGEABLE`,
+  `mergeStateStatus: BLOCKED`, `reviews: []`, `reviewDecision` empty —
+  the team-hold shape (the review request sits with team `workers`, read
+  via `abox pr-review-requests`). The sole check is CI's `test`,
+  conclusion FAILURE on this head (run `53293998209`, started 11:57:22Z,
+  completed 11:57:57Z — 35 seconds). The BLOCKED is the review hold, not
+  the check; the check's own conclusion is the FAILURE.
+- The failure cannot come from the code: `28463c3` differs from the last
+  green head `a40cd26` (CI `test` SUCCESS, completed 11:28:04Z) only by a
+  44-line docs append to this ledger page — zero Rust changes — and
+  `make verify` re-measured green on `28463c3` this tick (rc=0,
+  fmt-check + clippy `-D warnings` + all 7 test binaries ok). The prior
+  four issue-4 runs (heads `7f9718e`, `7565abf`, `1f07f45`, `a40cd26`)
+  all read SUCCESS. A 35-second run is too short to have reached the
+  tests, so the failure is infrastructural or setup-stage, not a test.
+- The run's logs are unreadable through the broker: `run-logs` and
+  `run-view` reject the 11-digit run ID at the broker's numeric
+  validation. Measured boundary: IDs ≤ 9999999999 pass validation and
+  reach GitHub (404 for runs that do not exist); IDs ≥ 10000000000 die
+  with "argument 'id' must be a number". Every current GitHub run ID is
+  11 digits, so no current run's logs can be read from this box. The
+  defect is reported on the PR thread; shared infra is not patched or
+  bypassed unilaterally — the fix decision is the operator's.
+- Disposition (D-0041, committed with this section): treat the failure as
+  transient infrastructure and re-trigger CI by pushing this tick's
+  required ledger commit. The push moves the head, CI re-runs on the new
+  head, and the re-run's conclusion is read back from the API and posted
+  on the PR thread — the ledger records the state at push time, so the
+  thread carries the freshest CI fact. No code changed; no history
+  rewrite.
+
+Still owed after this section, unchanged from the re-verification above:
+
+- PR #23 review and merge — supervisor verbs; the team `workers` review
+  request stands and this push spends no review because none was filed.
+- The broker `run-logs`/`run-view` numeric-validation defect (11-digit run
+  IDs rejected) — operator/infra; until it is fixed no run's logs can be
+  read from this box, which is why a CI failure here is dispositioned by
+  measurement instead of by log.
+- #16 (tailer flake), #12 (inode-reuse skip), the M4 transition call
+  site, and the `estimate_tokens` consolidation remain the recorded
+  deferrals they are; none is issue-4 unit work.
+
 ## Constraints a stranger would break
 
 - The dedup-rollback invariant: any new failure path between the
