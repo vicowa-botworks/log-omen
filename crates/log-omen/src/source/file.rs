@@ -291,10 +291,24 @@ mod tests {
         write_file(&path, "old\n").await;
         let (_, cp) = read_delta(&path, None).await.unwrap();
 
-        // old file gone (deleted, or renamed to a name M1 does not know):
-        // the fresh file at the path reads from 0, nothing else
-        std::fs::remove_file(&path).unwrap();
-        write_file(&path, "new1\nnew2\n").await;
+        // Old file gone (replaced by a file the rotated name does not
+        // cover): the fresh file at the path reads from 0, nothing else.
+        // The replacement is created under a staging name while the old
+        // inode is still linked at `path` — two live files never share an
+        // inode number, so the allocator cannot hand the old one back —
+        // and the rename then makes the switch structural instead of
+        // allocator-dependent (D-0015). unlink+create is racy: an
+        // ext4-class allocator reuses the freed inode immediately, the
+        // planner then takes `Continue` at the old offset, and the test
+        // silently asserts the wrong thing (CI measured `["new2"]`).
+        let staging = dir.path().join("staging");
+        write_file(&staging, "new1\nnew2\n").await;
+        std::fs::rename(&staging, &path).unwrap();
+
+        // Premise, asserted: the replacement is on a different inode, so
+        // the planner must take the Switched path.
+        let stat = stat_file(&path).await.unwrap().unwrap();
+        assert_ne!(stat.inode, cp.as_ref().unwrap().inode);
 
         let (lines, _) = read_delta(&path, cp.as_ref()).await.unwrap();
         let raws: Vec<&str> = lines.iter().map(|l| l.raw.as_str()).collect();
