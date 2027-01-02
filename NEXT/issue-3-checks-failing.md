@@ -19,19 +19,25 @@
   (`builtin_ssh_rule_requires_the_preauth_marker`) asserts both halves. Measured
   cost: zero — all 16 sshd noise lines in the corpus carry `[preauth]`, and the
   benchmark is unchanged (94.3% suppressed, zero signal loss).
-- PR #9 body: the "Residual, not blocking" note is corrected to name the actual
-  CI failure (the rotation test, allocator-dependent) instead of the undisclosed
-  `appended_bytes_are_read_once` flake — updated via `gh issue edit` after the
-  push, per the review's first blocking item.
+- PR #9 body correction — delivered as a comment, not a body edit. The
+  "Residual, not blocking" note named the wrong test: the CI failure was the
+  rotation test (allocator-dependent, D-0015), not the
+  `appended_bytes_are_read_once` flake. The corrected note is pinned to the PR
+  as a comment (issuecomment-8296995167). The body itself still carries the
+  stale note: this box's broker exposes no body-edit verb (measured —
+  `gh issue edit 9 --body-file ...` exits 2 with "the issue-edit verb adds one
+  label"; the verb list has no body-edit entry), and shared infra is not
+  patched or bypassed unilaterally. That gap is the operator's call.
 
 ## What is still owed
 
 - Re-review. The head moves past `6e4cbff`, which hermesvicowa reviewed at
   2027-01-02T02:01:37Z; `CHANGES_REQUESTED` stands until a fresh review. Both
   blocking items of that review are addressed here (structural test fix; body
-  note corrected) and the non-blocking sshd scope item is fixed with a pinning
-  test — the reviewer's re-review decides. Requesting the review is not a unit
-  verb (H-0010); the supervisor pokes on its own schedule.
+  note corrected via comment, since the body cannot be rewritten from this
+  box) and the non-blocking sshd scope item is fixed with a pinning test —
+  the reviewer's re-review decides. Requesting the review is not a unit verb
+  (H-0010); the supervisor pokes on its own schedule.
 - CI must re-run green on the new head. The failing mode is gone structurally
   (D-0015), not dodged; a red re-run would be a new defect, not this one
   recurring.
