@@ -105,7 +105,99 @@ min_severity = "critical"
 dedup_window_secs = 300
 ```
 
-Everything above is also editable from the web UI once running.
+On this milestone the config is file-driven: the UI has no settings write
+surface yet (PLAN.md §4, M4 owes the round-trip).
+
+## First run: finding your sources
+
+The monitor reads what it is pointed at; there is no auto-discovery. Two
+kinds of source:
+
+- **journald** — the journal, available out of the box on any systemd box.
+  The packaged service reads it through the `systemd-journal` group
+  (`install.sh` grants it); a dev run needs the group for your user, or
+  root.
+- **file** — any log file, by path. Pick the ones that matter on your
+  distro (`/var/log/auth.log` or `/var/log/secure`, `/var/log/syslog` or
+  `/var/log/messages`, your application's own logs); the packaged service
+  reads them through the `adm` group.
+
+Add them under `[[source]]` in the config, then verify before starting:
+
+```sh
+log-omen check-config --config /etc/log-omen/config.toml
+```
+
+It validates every source (a name, and a path for file sources) and prints
+a masked summary — nonzero exit on any error.
+
+## The web UI
+
+Open http://127.0.0.1:8787 (or your configured `listen`). Zero runtime
+dependencies, embedded in the binary, vanilla web components with Shadow
+DOM:
+
+- **Status bar** — the server's version and uptime, and the connection
+  state: the page subscribes to the SSE wire (`/api/events`) and marks
+  itself connected on each heartbeat (15 s), disconnected on error.
+- **Findings list** — newest first, from the state store, refreshed on each
+  heartbeat. Each finding card carries its category, severity, impact,
+  summary, evidence and recommended action — and a **self-target badge**
+  when the finding references log-omen's own files (state dir, config,
+  unit, binary, process tag): such findings are flagged for the operator
+  and never auto-acted.
+- The list stays empty until the detection loop is wired to a provider at
+  runtime — the agent machinery has landed (PLAN.md §4, M3 slice) and the
+  runtime wiring is owed work. Until then the monitor's work is visible in
+  its logs (`RUST_LOG=log_omen=debug` traces each batch reaching the
+  detection stage) and in the state DB's checkpoints.
+
+## Alert trust: the test-send
+
+Before relying on the alert path, prove it end to end. With Telegram
+configured (`[telegram] chat_id`, and the bot token via
+`LOGOMEN_TELEGRAM_TOKEN` or the config), fire the test-send:
+
+```sh
+curl -X POST http://127.0.0.1:8787/api/alerts/test
+```
+
+- `200 {"ok": true}` — the probe message landed in your chat: token, chat
+  id and egress all work.
+- `503` — no sink configured; the refusal names what to set. Delivering a
+  "success" without delivering would be a lie, so it refuses.
+- `502` — the sink failed; the body carries the error, token-free by
+  construction.
+
+The UI button that would drive this is owed work (issue #20); the endpoint
+is the contract, and it is wire-proven in `tests/telegram_alerts.rs`.
+
+## Dev mode: run against fixtures
+
+The repo carries a syslog fixture (`crates/log-omen/tests/fixtures/syslog.sample`).
+Point a source at it and run:
+
+```sh
+cat > /tmp/log-omen-dev.toml <<'EOF'
+[server]
+listen = "127.0.0.1:8787"
+
+[[source]]
+name = "sample"
+kind = "file"
+path = "crates/log-omen/tests/fixtures/syslog.sample"
+EOF
+
+make build
+./target/debug/log-omen run --config /tmp/log-omen-dev.toml
+# — or copy the file to ~/.config/log-omen/config.toml and use `make run`
+```
+
+The monitor tails the fixture, applies the filter pipeline, and checkpoints
+incrementally — it never rescans what it read. Restart it: the checkpoint
+resumes where it stopped. `crates/log-omen/tests/fixtures/noise-corpus.log`
+is the noise-corpus benchmark's input (M2's spend guard), not a runtime
+fixture.
 
 ## Install (a real box)
 
