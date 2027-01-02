@@ -25,6 +25,7 @@ pub struct Config {
     pub llm: LlmConfig,
     pub telegram: TelegramConfig,
     pub filter: FilterConfig,
+    pub runtime: RuntimeConfig,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -161,6 +162,24 @@ impl Default for FilterConfig {
         Self {
             dedup_window_secs: 300,
             auto_promote_threshold: 50,
+        }
+    }
+}
+
+/// M1 runtime loop settings: how often each source task polls.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct RuntimeConfig {
+    /// Seconds between polls of each source (PLAN.md §2). The loop polls
+    /// once immediately at startup, then every `poll_interval_secs` until
+    /// shutdown.
+    pub poll_interval_secs: u64,
+}
+
+impl Default for RuntimeConfig {
+    fn default() -> Self {
+        Self {
+            poll_interval_secs: 5,
         }
     }
 }
@@ -342,6 +361,7 @@ dedup_window_secs = 600
         assert_eq!(cfg.filter.auto_promote_threshold, 50);
         assert!(!cfg.source[0].auto_promote);
         assert_eq!(cfg.llm.provider[0].timeout_secs, Some(120));
+        assert_eq!(cfg.runtime.poll_interval_secs, 5);
     }
 
     #[test]

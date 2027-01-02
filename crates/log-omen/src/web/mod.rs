@@ -12,6 +12,7 @@ use axum::response::IntoResponse;
 use axum::routing::get;
 use axum::Router;
 use rust_embed::RustEmbed;
+use tokio::sync::broadcast;
 
 use crate::config::Config;
 use crate::state::State;
@@ -90,8 +91,15 @@ async fn ui_asset(
     }
 }
 
-/// Serve until shutdown.
-pub async fn serve(config: Config, state: Arc<State>) -> crate::Result<()> {
+/// Serve until the shutdown broadcast fires. The signal watching itself
+/// lives in [`crate::scheduler::spawn_shutdown_watch`]: one signal path for
+/// the whole process, so the source tasks' final flush and this server's
+/// graceful drain are driven by the same event (D-0007).
+pub async fn serve(
+    config: Config,
+    state: Arc<State>,
+    mut shutdown: broadcast::Receiver<()>,
+) -> crate::Result<()> {
     let addr = validate_listen(&config)?;
     let web = Arc::new(WebState {
         config: Arc::new(config),
@@ -102,32 +110,12 @@ pub async fn serve(config: Config, state: Arc<State>) -> crate::Result<()> {
     let listener = tokio::net::TcpListener::bind(addr).await?;
     tracing::info!(%addr, "log-omen web server listening");
     axum::serve(listener, app)
-        .with_graceful_shutdown(shutdown_signal())
+        .with_graceful_shutdown(async move {
+            let _ = shutdown.recv().await;
+            tracing::info!("web server draining connections");
+        })
         .await?;
     Ok(())
-}
-
-async fn shutdown_signal() {
-    let ctrl_c = async {
-        tokio::signal::ctrl_c().await.ok();
-    };
-    #[cfg(unix)]
-    let terminate = async {
-        match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
-            Ok(mut s) => {
-                s.recv().await;
-            }
-            Err(_) => std::future::pending().await,
-        }
-    };
-    #[cfg(not(unix))]
-    let terminate = std::future::pending::<()>();
-
-    tokio::select! {
-        _ = ctrl_c => {},
-        _ = terminate => {},
-    }
-    tracing::info!("shutdown signal received");
 }
 
 /// Is this address safe to expose without a token? Used by tests and the
