@@ -6,27 +6,35 @@ over Telegram, when what is left means **data loss, data exposure or
 downtime**.
 
 It watches for software failures, hardware faults, misconfigurations, malware
-and system intrusions. It learns which lines are noise and stops paying to
-read them. It never rescans a log it has already read.
+and system intrusions. Learning which lines are noise — and stopping payment
+for them — is the designed next step (PLAN.md §2.4). It never rescans a log
+it has already read.
 
 ## Features
 
 - **Incremental by construction** — per-source checkpoints (inode, offset,
   journal cursor); rotation-aware; resumes exactly where it stopped, across
   restarts and crashes.
-- **Noise suppression, two ways** — built-in structural filters (severity
-  floors, dedup windows) plus *learned* rules: the analysis agents propose
-  filters for recurring noise, with evidence, and the operator promotes them
-  from the UI. Learned rules can never hide error-and-above lines.
+- **Noise suppression** — built-in structural filters: severity floors, dedup
+  windows, and builtin rules for the chatty bookkeeping (pam sessions, systemd
+  unit lifecycle, CRON, sshd preauth). The designed next step is *learned*
+  rules (PLAN.md §2.4): agents propose filters for recurring noise, the
+  operator promotes them from the UI — and they can never hide error-and-above
+  lines.
 - **LLM detection, local or remote** — any OpenAI-compatible server
-  (Ollama, llama.cpp, vLLM, OpenAI, a gateway). Providers are configured in
-  the web UI; API keys are write-only and never leave the box in the clear.
+  (Ollama, llama.cpp, vLLM, OpenAI, a gateway), configured in the config file
+  (`[[llm.provider]]`); keys live in the `0600` config or the environment, and
+  credential-shaped strings in log lines are masked before egress to a remote
+  provider.
 - **Per-source sub-agents** — each log source gets its own analysis agent with
-  its own context, budget and provider; a correlation agent ties findings
-  across sources together.
+  its own context, budget and provider.
 - **Telegram alerting** — `critical`/`emergency` findings, or anything whose
   impact is data loss, exposure or downtime, are pushed to your chat; deduped
-  per incident, with a test-send button in the UI.
+  per incident. `POST /api/alerts/test` proves the wiring end to end (the UI
+  button is owed — issue #20).
+- **Self-target guard** — a finding that references log-omen's own footprint
+  (state dir, config, unit, binary, process tag) is badged in the UI and
+  marked in alerts: flagged for the operator, never auto-acted.
 - **Local web UI** — vanilla JavaScript web components with Shadow DOM, zero
   runtime dependencies, embedded in the binary. Live findings over SSE.
   Binds to localhost by default.
@@ -53,6 +61,10 @@ make build          # cargo build
 make run            # run against the default config (~/.config/log-omen/config.toml)
 make verify         # fmt check + clippy (-D warnings) + tests — keep it green
 ```
+
+The binary's verbs: `log-omen run` (the daemon), `log-omen check-config`
+(validate a config and print a masked summary; exits nonzero on error),
+`log-omen version`.
 
 Open http://127.0.0.1:8787 — the UI is served by the same binary.
 
@@ -95,16 +107,45 @@ dedup_window_secs = 300
 
 Everything above is also editable from the web UI once running.
 
+## Install (a real box)
+
+`sudo ./install.sh` — on a clean Linux box with systemd. What it does, in
+order:
+
+- resolves the binary: `--binary PATH` if given, else a cargo release
+  build, else a clear refusal (no downloads);
+- creates the dedicated `log-omen` system user — groups `systemd-journal`
+  and `adm`, nothing else — plus `/var/lib/log-omen` (state, `0750`) and
+  `/etc/log-omen` (config);
+- writes a starter `/etc/log-omen/config.toml` (`0600`, loopback bind,
+  journald source) only when none exists; an existing config is never
+  touched;
+- installs the binary to `/usr/local/bin/log-omen` and
+  `packaging/systemd/log-omen.service` as a system unit: empty
+  `CapabilityBoundingSet`, `ProtectSystem=strict` with the state dir the
+  only writable path, `NoNewPrivileges`, restart on failure;
+- verifies before claiming success: `check-config` as the service user,
+  then enable, start, and an `is-active` confirmation. A failed start is a
+  failed install — the journal excerpt is printed and the script exits
+  nonzero.
+
+The script prints a firewall note for the web bind: loopback needs no rule;
+a non-loopback bind is refused at startup without an auth token, and the
+port must then be opened in the firewall deliberately.
+
 ## Security notes
 
 - The monitor runs as a dedicated system user with read-only access to logs.
-- API keys and the Telegram token are stored `0600`, are **write-only** through
-  the API (the UI shows a mask), and are redacted from logs, findings and
-  prompts before anything is sent to a remote provider.
+- API keys and the Telegram token live in the `0600` config file or the
+  environment (`LOGOMEN_KEY_<PROVIDER>`, `LOGOMEN_TELEGRAM_TOKEN`);
+  `check-config` prints a masked summary, never the values.
 - The web UI binds to loopback by default; a non-loopback bind requires an
   auth token and is refused without one.
 - Credential-shaped strings in log lines are masked before egress to remote
   LLM providers.
+- The packaged systemd unit runs with an empty capability set,
+  `ProtectSystem=strict` (the state dir the one writable path) and
+  `NoNewPrivileges` — see `packaging/systemd/log-omen.service`.
 
 ## Delivery
 
@@ -114,7 +155,9 @@ the reviews, the factory merges when everything is green and approved.
 
 ## Status
 
-M0 — scaffold. See [`PLAN.md`](PLAN.md) §4 for the milestone table.
+Pre-1.0, in active development through the delivery factory. Milestones land
+as slices: [`PLAN.md`](PLAN.md) §4 is the standing table of what each
+milestone owes, and every design decision is filed under `DECISIONS/`.
 
 ## License
 
