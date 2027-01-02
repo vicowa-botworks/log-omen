@@ -354,6 +354,72 @@ owned by another unit or by the operator, each still measuring as owed:
   is not a new judgement call (tick-4 set the precedent, ticks 5 and 6
   repeated it).
 
+## Tick-8 re-verification (2027-01-02, unit `continue_branch:18`)
+
+This tick's dispatch premise — that this page still declares outstanding unit
+work at the current head — contradicted the page's own tick-4/5/6/7 verdicts.
+Per the standing rule neither side is authoritative, so every carried claim was
+re-measured against live state before this edit. Verdict: the tick-7 verdict
+holds at head `9582196` — no unit work is outstanding on this branch, and every
+owed-list item above remains a deliberate deferral owned by another unit or by
+the operator, each still measuring as owed:
+
+- Nothing moved on this branch since tick-7: HEAD `9582196` = `origin/issue-8`
+  (fetched with `git fetch --prune origin` this tick); `origin/main` still
+  `4275cc7`, merge-base still `eb3ef56`, the API reports `mergeable=MERGEABLE`
+  — no sync commit is owed; merge order stays the supervisor's. File overlap
+  re-measured from the trees: `eb3ef56..origin/main` touches only `DECISIONS/`
+  and `NEXT/` files, and its intersection with this branch's changed set is
+  empty.
+- Runtime wiring: `StubDetector` is still the runtime detector
+  (`scheduler.rs:53` "pub trait Detector: Send {", `scheduler.rs:60` "pub
+  struct StubDetector {", instantiated at `scheduler.rs:199` "let mut detector
+  = StubDetector::default();"), and `SourceAgent` / `analyze_batch` have zero
+  references outside `agent.rs` (grep over `crates/` this tick). The outage
+  buffer, the `estimate_tokens` consolidation and the batcher/boundary
+  reconciliation stay owed to the unit that wires the runtime; "do not build
+  unused" stands.
+- The deferrals' owner moved but has not landed: PR #23 (issue #4, the
+  runtime-wiring unit) now reads head `a40cd26` (tick-7 read `1f07f45`), CI
+  `test` SUCCESS on the head (run 53290841874, completed 2027-01-02T11:28:04Z),
+  `state=OPEN`, `mergeStateStatus=BLOCKED`, `reviews: []` — unmerged, and
+  `origin/main` carries none of it. The deferrals stay with that unit.
+- Both `estimate_tokens` copies still present: `agent.rs:65` "pub fn
+  estimate_tokens(text: &str) -> usize {" and `llm/mod.rs:116` "pub fn
+  estimate_tokens(text: &str) -> u64 {".
+- The batcher single-line exception still at `agent.rs:73` "A single line over
+  budget alone still forms its own batch"; D-0031's boundary is still the last
+  gate, so the policy tension is recorded, not live.
+- D-0013's agent-side redaction pass still at `agent.rs:147` "if
+  self.provider.redact.unwrap_or(true) {" — still redundant with the client
+  boundary (which sits inside `OpenAiClient::chat`, `llm/openai.rs:45`, with
+  the redaction pass applied at `llm/openai.rs:48` and `:49`), still left to a
+  dedicated unit, not required for any PR to land.
+- Issue #20 still OPEN from the API (`closedAt: null`) — separate UI-only work
+  with its own ticket. Issue #8 still OPEN (`closedAt: null`) and its comment
+  thread is empty (read this tick): no new human verdict or directive since the
+  tick-1 body.
+- The exit criterion (clean-VM install) remains an operator action; this box
+  cannot boot the unit, so nothing here narrows the constraint further.
+- PR #18 read back from the API before push: OPEN, head `9582196`, CI `test`
+  SUCCESS on the head (run 53289463345, completed 2027-01-02T11:14:43Z),
+  `reviews: []`, `reviewDecision` empty, `mergeStateStatus: BLOCKED`. The
+  review-request read (`abox pr-review-requests`) shows the `workers` team
+  holding the request and no users — an empty `reviewDecision` is not "nobody
+  was ever asked"; the hold is real and recorded here so the next tick does not
+  re-derive it. The reviewer ask stays the supervisor's path.
+- This tick adds this page section and one PR comment; no code changed, no
+  decision allocated — re-verifying recorded deferrals against live state is
+  not a new judgement call (tick-4 set the precedent, ticks 5, 6 and 7
+  repeated it).
+- Finding for the supervisor, not a unit action: this is the fourth consecutive
+  tick dispatched with a premise this page's own verdicts refute. The dispatch
+  appears to read the "What is still owed" heading as outstanding unit work on
+  this branch; those items are deliberate deferrals owned by the operator, by
+  issue #20, or by the runtime-wiring unit (PR #23). The branch's code scope is
+  complete and lands pending the supervisor's merge and the operator's
+  clean-VM exit criterion; there is no further unit work here until then.
+
 ## Constraints a stranger would break
 
 - Do not move the redaction pass back to callers or to `agent.rs` only: the
