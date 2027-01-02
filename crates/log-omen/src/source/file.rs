@@ -220,15 +220,23 @@ mod tests {
         write_file(&path, "first\n").await;
         let (_, cp) = read_delta(&path, None).await.unwrap();
 
-        // append
+        // append — synchronous on purpose: tokio 1.55's `File::poll_write`
+        // buffers the bytes and returns Ready before the write(2) runs (the
+        // pending task sits in `State::Busy` until the next flush/poll), so a
+        // tokio `write_all` here could still be in flight when the next poll
+        // stats the file and sees the old size (issue #16, measured). std's
+        // write returns only after the syscall did; orchestrator.rs's appends
+        // already take this shape.
         {
-            let mut f = tokio::fs::OpenOptions::new()
+            use std::io::Write;
+            let mut f = std::fs::OpenOptions::new()
                 .append(true)
                 .open(&path)
-                .await
                 .unwrap();
-            f.write_all(b"second\n").await.unwrap();
+            f.write_all(b"second\n").unwrap();
         }
+        // Premise, asserted: the append is in the file before the next poll.
+        assert_eq!(std::fs::metadata(&path).unwrap().len(), 13);
 
         let (lines, _) = read_delta(&path, cp.as_ref()).await.unwrap();
         assert_eq!(lines.len(), 1);

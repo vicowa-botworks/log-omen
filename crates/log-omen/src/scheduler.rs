@@ -309,16 +309,20 @@ mod tests {
         assert_eq!(r2.lines_read, 0);
         assert!(!r2.checkpointed);
 
-        // one append: exactly the new line, once
+        // one append: exactly the new line, once. Synchronous on purpose —
+        // tokio 1.55's `File::poll_write` buffers and returns Ready before
+        // the write(2) runs, so a tokio `write_all` here could still be in
+        // flight when `poll_once` stats the file and sees the old size
+        // (issue #16, measured); std's write returns after the syscall.
         {
-            use tokio::io::AsyncWriteExt;
-            let mut f = tokio::fs::OpenOptions::new()
+            use std::io::Write;
+            let mut f = std::fs::OpenOptions::new()
                 .append(true)
                 .open(&path)
-                .await
                 .unwrap();
-            f.write_all(b"third\n").await.unwrap();
+            f.write_all(b"third\n").unwrap();
         }
+        assert_eq!(std::fs::metadata(&path).unwrap().len(), 19);
         let r3 = poll_once(&cfg, &state, &mut engine, &mut det)
             .await
             .unwrap();
