@@ -1,0 +1,63 @@
+Jan  1 00:00:01 omen sshd[1001]: Connection closed by authenticating user root 10.0.0.1 port 52301 [preauth]
+Jan  1 00:00:02 omen CRON[1101]: (root) CMD (cd / && run-parts --report /etc/cron.hourly)
+<3>kernel: I/O error, dev sda, sector 987654321 op 0x0:(READ) flags 0x80700 prio 0
+Jan  1 00:00:03 omen systemd[1]: Started Daily apt download activities.
+Jan  1 00:00:04 omen pam_unix(sshd:session): session opened for user aibot by (uid=0)
+Jan  1 00:00:05 omen sshd[1002]: Disconnected from invalid user admin 10.0.0.2 port 52302 [preauth]
+Jan  1 00:00:06 omen avahi-daemon[701]: Withdrawing address record for 10.0.0.5 on eno1
+Jan  1 00:00:07 omen CRON[1102]: pam_unix(cron:session): session opened for user root by (uid=0)
+Jan  1 00:01:12 omen kernel: EXT4-fs error (device sda1): ext4_find_entry:1455: inode #12345: comm updatedb: reading directory Lwt: I/O error
+Jan  1 00:00:08 omen sshd[1003]: Connection reset by authenticating user deploy 10.0.0.3 port 52303 [preauth]
+systemd[1]: Stopped Session 12 of user aibot.
+Jan  1 00:00:09 omen avahi-daemon[701]: Withdrawing address record for 10.0.0.5 on eno1
+Jan  1 00:00:10 omen pam_unix(sshd:session): session closed for user aibot
+Jan  1 00:00:11 omen CRON[1103]: (root) CMD (test -x /usr/sbin/logrotate && /usr/sbin/logrotate /etc/logrotate.conf)
+Jan  1 00:00:12 omen sshd[1004]: Connection closed by authenticating user root 10.0.0.4 port 52304 [preauth]
+<2>kernel: mce: [Hardware Error]: CPU 0: Machine Check Exception: 0 Bank 1: f180000000000189
+Jan  1 00:00:13 omen avahi-daemon[701]: Withdrawing address record for 10.0.0.5 on eno1
+Jan  1 00:00:14 omen systemd[1]: Reached target Multi-User System.
+Jan  1 00:00:15 omen sshd[1005]: Disconnected from invalid user test 10.0.0.6 port 52305 [preauth]
+Jan  1 00:00:16 omen NetworkManager[812]: policy: set 'omen-wifi' as default for new connection
+Jan  1 00:02:40 omen systemd[1]: Failed to mount /var/backups.mount: No such file or directory.
+Jan  1 00:00:17 omen avahi-daemon[702]: Withdrawing address record for 10.0.0.5 on eno1
+Jan  1 00:00:18 omen pam_unix(sudo:session): session opened for user root by (uid=0)
+Jan  1 00:00:19 omen sshd[1006]: Connection closed by authenticating user git 10.0.0.7 port 52306 [preauth]
+systemd[1]: Started Manage, Audit and Report on Daily logfiles.
+Jan  1 00:00:20 omen CRON[1104]: (root) CMD (cd / && run-parts --report /etc/cron.hourly)
+Jan  1 00:00:21 omen avahi-daemon[702]: Withdrawing address record for 10.0.0.5 on eno1
+Jan  1 00:00:22 omen kernel: audit: type=1400 audit(1798853000.001:45): apparmor="ALLOWED" operation="ptrace" request="allow" info="s self exec"
+Jan  1 00:00:23 omen sshd[1007]: Disconnected from authenticating user root 10.0.0.8 port 52307 [preauth]
+Jan  1 00:00:24 omen pam_unix(cron:session): session closed for user root
+Jan  1 00:00:25 omen avahi-daemon[702]: Withdrawing address record for 10.0.0.5 on eno1
+<3>kernel: segfault at 0000000000000028 ip 00007f3a2c0e5b42 sp 00007ffd4a1b2c00 error 4 in libssl.so.3[7f3a2c0a1000+2b000]
+Jan  1 00:00:26 omen systemd[1]: Stopped Committing volatile state to disk.
+Jan  1 00:00:27 omen sshd[1008]: Connection reset by invalid user oracle 10.0.0.9 port 52308 [preauth]
+Jan  1 00:00:28 omen avahi-daemon[703]: Withdrawing address record for 10.0.0.5 on eno1
+Jan  1 00:00:29 omen CRON[1105]: pam_unix(cron:session): session opened for user root by (uid=0)
+Jan  1 00:00:30 omen sshd[1009]: Connection closed by authenticating user root 10.0.0.10 port 52309 [preauth]
+systemd[1]: Started Daily rotation of log files.
+Jan  1 00:00:31 omen avahi-daemon[703]: Withdrawing address record for 10.0.0.5 on eno1
+Jan  1 00:00:32 omen pam_unix(sshd:session): session opened for user deploy by (uid=0)
+<3>kernel: Out of memory: Killed process 4321 (java) total-vm:8899204kB, anon-rss:4012340kB
+Jan  1 00:00:33 omen sshd[1010]: Disconnected from invalid user admin 10.0.0.11 port 52310 [preauth]
+Jan  1 00:00:34 omen avahi-daemon[703]: Withdrawing address record for 10.0.0.5 on eno1
+Jan  1 00:00:35 omen systemd[1]: Reached target User and Group Name Lookups.
+Jan  1 00:00:36 omen CRON[1106]: (root) CMD (test -x /usr/sbin/logrotate && /usr/sbin/logrotate /etc/logrotate.conf)
+Jan  1 00:04:10 omen kernel: sd 0:0:0:0: [sdb] tag#0 FAILED Result: hostbyte=DID_BAD_TARGET driverbyte=DRIVER_OK cmd_age=0s
+Jan  1 00:00:37 omen sshd[1011]: Connection closed by authenticating user aibot 10.0.0.12 port 52311 [preauth]
+Jan  1 00:00:38 omen avahi-daemon[704]: Withdrawing address record for 10.0.0.5 on eno1
+Jan  1 00:00:39 omen pam_unix(sudo:session): session closed for user root
+Jan  1 00:00:40 omen sshd[1012]: Disconnected from invalid user postgres 10.0.0.13 port 52312 [preauth]
+systemd[1]: Stopped Session 14 of user deploy.
+Jan  1 00:00:41 omen CRON[1107]: pam_unix(cron:session): session closed for user root
+Jan  1 00:00:42 omen sshd[1013]: Connection reset by authenticating user root 10.0.0.14 port 52313 [preauth]
+<1>kernel: Kernel panic - not syncing: Attempted to kill init! exitcode=0x0000000b
+Jan  1 00:00:43 omen avahi-daemon[704]: Withdrawing address record for 10.0.0.5 on eno1
+Jan  1 00:05:33 omen systemd[1]: Failed to start Daily apt upgrade (apt-get upgrade.service): Return code 100.
+Jan  1 00:00:44 omen sshd[1014]: Connection closed by authenticating user root 10.0.0.15 port 52314 [preauth]
+Jan  1 00:00:45 omen pam_unix(sshd:session): session closed for user deploy
+Jan  1 00:00:46 omen CRON[1108]: (root) CMD (cd / && run-parts --report /etc/cron.hourly)
+Jan  1 00:00:47 omen sshd[1015]: Disconnected from authenticating user git 10.0.0.16 port 52315 [preauth]
+systemd[1]: Started Cleanup of Temporary Directories.
+Jan  1 00:00:48 omen sshd[1016]: Connection closed by invalid user minecraft 10.0.0.17 port 52316 [preauth]
+<3>kernel: nvme nvme0: I/O 42 QID 1 timeout, aborting
