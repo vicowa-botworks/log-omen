@@ -1,4 +1,4 @@
-# issue-6 — continue_branch:19 thirteenth dispatch: ledger re-verified at head bf4d07f — nothing owed; review-request hold stands (team workers); body-registration finding stands (#22 open; the "unit cannot edit the body" verdict re-verified at verb-list level — no body-edit verb exists on this broker); PR #23 (issue-4) head moved to 173549f and PR #18 head moved to e1b556a, both CI green, zero file overlap re-measured at both new heads — all intersections empty
+# issue-6 — continue_branch:19 fourteenth dispatch: ledger re-verified at head bc1a440 — nothing owed; review-request hold stands (team workers); body-registration finding stands (#22 open; no body-edit verb exists on this broker — proven at verb-list level, thirteenth-dispatch section); PR #23 (issue-4) head moved to 8f9034c and PR #18 head moved to 6d91e1d, both CI green, zero file overlap re-measured at both new heads — all intersections empty
 
 ## What the unclaimed:6 tick shipped (this round, kept verbatim)
 
@@ -1023,6 +1023,95 @@ docs-only, no code changed.
   thread and on the issue, and PR #23's and #18's head movements are
   visible on their own threads.
 
+## What continue_branch #19 (fourteenth dispatch, 2027-01-02) re-measured
+
+The dispatch re-offered this branch on the premise that this page still
+declares outstanding unit work at this head. It does not — and per the
+standing rule neither the dispatch nor the page was taken on trust: every
+carried claim was re-measured against live state before this section was
+written. All hold. No unit work remains owed at this head; this round is
+docs-only, no code changed.
+
+- **PR #19** re-read at head `bc1a440` (= local HEAD = `origin/issue-6`
+  after `git fetch --prune origin`): OPEN, `mergeable: MERGEABLE`,
+  `mergeStateStatus: BLOCKED`, `reviewDecision: ""`, `reviews: []`, CI
+  `test` SUCCESS at `bc1a440` (run 53316537033, completed
+  2027-01-02T15:20:02Z — the head has moved since the section above named
+  `bf4d07f`; `bc1a440` is that section's own docs commit, and CI re-ran
+  green on it). No approval exists to spend; nothing to answer.
+- **The reviewer hold stands**: `abox pr-review-requests` at this head —
+  users `[]`, teams `workers` — the team holds the request and no review
+  has been filed. Requesting reviewers stays the supervisor's verb; the
+  empty `reviewDecision` is not "nobody was ever asked".
+- **Threads re-read**: comments on #6 — zero; comments on #19 — exactly
+  one, the re-dispatch tick's registration note
+  (IC_kwDOWqj1Xc8AAAAB7uqKZw, 2027-01-02T09:03:36Z); comments on #22 —
+  zero; comments on #23 — now ten: continue_branch:23's nine docs notes
+  (its ninth dispatch landed 2027-01-02T15:26:42Z) plus the
+  checks_failing:23 note. No verdict, no question, no thread left unread;
+  nothing bearing on this branch.
+- **The registration finding stands, re-measured at this head**: the live
+  body (read back via `gh pr view 19 --json body` into scratch) names #6
+  bare — no keyword, no `Refs`/`Part of` line. `check-close-verb.py` over
+  the live body with `--branch issue-6` still answers `REFUSED, branch
+  issue-6 claims #6, named with nothing` (rc=1). Gap issue #22 is still
+  OPEN with zero comments. The fix remains a human/supervisor body edit —
+  proven at the verb-list level in the section above; no future tick
+  should re-spend calls re-deriving it.
+- **PR #23's head moved again, CI green**: `173549f` → `8f9034c` (fetched
+  as `refs/pull/23/head`, equal to the API's `headRefOid`), and CI `test`
+  reads SUCCESS at `8f9034c` (run 53317225966, created
+  2027-01-02T15:25:09Z). Still OPEN, `mergeable: MERGEABLE`,
+  `mergeStateStatus: BLOCKED`, `reviewDecision: ""`. The zero-overlap
+  claim was re-measured at the new head, not recalled: PR #23's
+  merge-base with origin/main is `4275cc7` (current main), and the
+  intersection of its 10-file diff (`4275cc7`..`8f9034c`) with this
+  branch's 5-file footprint is EMPTY. Its producer-side hook was
+  re-verified at the new head, not carried on memory: `impl FindingHook
+  for AlertProducer` sits at `agent.rs:419` on `8f9034c`. The
+  coexistence note in the fifth-dispatch section stands unchanged;
+  nothing on PR #23 is actionable from this branch.
+- **PR #18's head moved again**: `e1b556a` → `6d91e1d` (merge-base
+  `eb3ef56`), CI `test` SUCCESS there (run 53319227890, created
+  2027-01-02T15:42:18Z). Its diff is 20 files (`eb3ef56`..`6d91e1d`);
+  the intersection with this branch's footprint is EMPTY — still no
+  shared file with this branch.
+- **PR #17 and #14 unchanged, re-confirmed**: #17 still `390ff07` (CI
+  SUCCESS), #14 still `3c13ee2` (CI SUCCESS; its body still lists
+  "Settings round-trip … and the settings form UI" under "Owed (not
+  landed)"). Every open PR now carries a measured-empty intersection with
+  this branch at its current head; no merge-order hazard exists beyond
+  the #23 note above.
+- **Scope premises re-measured, all hold**: `lo-settings` exists nowhere
+  in `crates/` on origin/main (grep rc=1); the UI file lists of
+  origin/main and origin/issue-5 are still identical (app.js, lo-app.js,
+  lo-finding-card.js, lo-status-bar.js, index.html, styles.css);
+  origin/main's `main.rs` carries no `SourceAgent`/`analyze_batch` wiring
+  (grep rc=1); every `transition_finding` caller on origin/main sits
+  inside `mod tests` (definition state.rs:280, `mod tests` opens :550,
+  all eight caller hits at :666–739); #6's body still declares "Depends
+  on: #5 (M4 UI/settings) and #4 (M3 finding lifecycle)"; issues #4, #5,
+  #6 and #22 all read OPEN.
+- **origin/main unchanged** since the section above: still `4275cc7`;
+  merge-base with this branch `eb3ef56`; the base→main diff is 7 files,
+  all DECISIONS/NEXT docs (D-0007/8/9/19/20, NEXT/checks-failing-10.md,
+  NEXT/issue-2.md) — zero overlap with this branch's footprint
+  (D-0033.md, NEXT/issue-6.md, alert/hook.rs, alert/mod.rs,
+  tests/alert_routing.rs), consistent with the API's MERGEABLE. No
+  conflict work is owed.
+- **The dispatch premise adjudicated**: the owed list below carries scope
+  adjudications, not unit work at this head — (1) settings UI → #5's
+  component per #6's own dependency line; (2) runtime callers → #4/#5's
+  seam (PR #23 CI-green at `8f9034c`, measured above); (3) the exit
+  criterion's live half → the operator's smoke step; (4) re-review →
+  discharged, re-verified at this head; (5) PR-body registration →
+  human/supervisor, tracked as issue #22. None is work for this branch.
+  The ledger's conclusion stands. This is the fourteenth consecutive
+  measurement-refutation of the dispatch premise (all rounds
+  2027-01-02); no PR comment posted this round — the only actionable
+  finding (#22) already sits on the PR thread and on the issue, and PR
+  #23's and #18's head movements are visible on their own threads.
+
 ## What is still owed (scope calls carried forward; one new item this round)
 
 - The settings UI half of #6 — token/chat fields and the send-test button
@@ -1077,7 +1166,13 @@ docs-only, no code changed.
   now also carries `NEXT/issue-4-conflict.md` (issue-4's own
   conflict-resolution artifact). PR #18's head moved again to `e1b556a`
   (20-file diff), CI SUCCESS there (run 53315538257) — overlap
-  re-measured at the new head, still empty.)
+  re-measured at the new head, still empty. Fourteenth dispatch: PR
+  #23's head moved again to `8f9034c`, CI SUCCESS there (run
+  53317225966); zero file overlap re-measured at the new head (10 vs 5
+  files), still empty; `AlertProducer` re-verified at `agent.rs:419` on
+  `8f9034c`. PR #18's head moved again to `6d91e1d` (20-file diff), CI
+  SUCCESS there (run 53319227890) — overlap re-measured at the new
+  head, still empty.)
 - The exit criterion's live half — a critical fixture finding arriving in
   the actual test chat — stays the operator's smoke step, per the ticket's
   own pattern (tests never touch the real network; the mocked-API proof is
