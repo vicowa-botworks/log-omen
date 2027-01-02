@@ -3,7 +3,7 @@
 Supersedes NEXT/issue-4-conflict.md as this branch's ledger; that page
 keeps the conflict-round record with its now-landed items corrected.
 
-Status note (2027-01-02, eleventh `continue_branch:23` dispatch): no unit
+Status note (2027-01-02, twelfth `continue_branch:23` dispatch): no unit
 work is outstanding on this branch. Every item under "What is still owed"
 below is a recorded deferral owned by another unit, another ticket, or the
 operator — the per-item measurements against live state are in the newest
@@ -840,3 +840,89 @@ Still owed after this section:
 (The "PR-comment-thread read gap" item the eighth- through tenth-dispatch
 sections listed is retired by this tick's measurement: `abox
 issue-comments` reads PR #23's thread — see the section above.)
+
+## Re-verification (2027-01-02, twelfth dispatch of `continue_branch:23`)
+
+The dispatch was re-issued a twelfth time with the same premise ("the ledger
+still declares outstanding unit work at this head"). At HEAD `d31521f`
+(= `origin/issue-4`, fetched with `git fetch --prune origin` this tick; the
+branch has not moved since the eleventh-dispatch note committed and pushed)
+the premise is again refuted — no unit work is outstanding on this branch,
+and every owed-list item above remains a recorded deferral owned by another
+unit, another ticket, or the operator:
+
+- Branch: 19 ahead / 0 behind `origin/main` (`4275cc7`, merge-base = trunk
+  head); no sync owed. (The eleventh-dispatch section's "18 ahead" was the
+  count at `788eeb7`, before this branch's own eleventh-dispatch note
+  `d31521f`.)
+- PR #23 read back from the API this tick: OPEN, head `d31521f` (= local
+  HEAD), CI `test` SUCCESS on this head (run `53324520591`, completed
+  2027-01-02T16:27:04Z — superseding the `788eeb7` run `53320647581` the
+  eleventh-dispatch section records), `reviews: []`, `reviewDecision` empty,
+  `mergeable: MERGEABLE`, `mergeStateStatus: BLOCKED`. The review-request
+  read (`abox pr-review-requests`) shows team `workers` holding and no
+  users — the empty `reviewDecision` is the team-hold shape, not "nobody
+  asked". The reviewer ask and the merge stay the supervisor's path.
+- Code re-measured at this head: `estimate_tokens` still exactly one copy
+  (`crates/log-omen/src/agent.rs:73` "pub fn estimate_tokens(text: &str)
+  -> usize {", bytes/4); `transition_finding`
+  (`crates/log-omen/src/state.rs:280` "pub fn transition_finding(") still
+  has no runtime caller anywhere in the workspace — every call site sits
+  inside `state.rs`'s `mod tests` (opens at `state.rs:550` "mod tests {";
+  call sites `state.rs:666`..`state.rs:739`) plus the doc comment at
+  `crates/log-omen/src/agent.rs:361` "No runtime call site exists yet";
+  `DECISIONS/D-0040.md:28` "with M4 passing it to `transition_finding` —
+  concretely:" still assigns the call site to M4. #5 (M4) and #6 (M5) both
+  still read OPEN from the API. `spawn_all` still resolves the real
+  detector via `Config::provider_for`
+  (`crates/log-omen/src/scheduler.rs:236` "let mut detector: Box<dyn
+  Detector> = match config.provider_for(&source) {");
+  `crates/log-omen/tests/detection_loop.rs` still carries its 5
+  `#[tokio::test]` tests. The `issue-8` commits the consolidation item
+  names (`7911429` / `97c4591`) exist in this clone but `git merge-base
+  --is-ancestor` answers rc=1 for both at this head, and this branch's
+  `llm/` carries no token estimation — nothing to consolidate here.
+- Issues #4, #5, #6, #12, #16 all read OPEN from the API this tick. Issue
+  #4's comment thread is empty (`abox issue-comments` returns zero
+  comments). PR #23's thread is readable (the eleventh-dispatch
+  measurement stands): 12 comments, every one authored by
+  `agentXBotWorks` — the eleven prior dispatches' posts plus the
+  checks-failing disposition — and no human verdict or directive on
+  either thread.
+- The checks-failing disposition (D-0041) remains fully delivered: CI
+  `test` reads SUCCESS on the current head and no failure has recurred
+  since the Correction section.
+- The broker `run-view` numeric-validation defect re-measured this tick:
+  the 11-digit run ID of the current head's own green run (`53324520591`)
+  is still rejected with "argument 'id' must be a number" (audit
+  `42f56ae32aa3`) — the owed item stands, latent only because no failing
+  run's logs are owed right now.
+- `make verify` re-measured green on `d31521f` before this edit (rc=0:
+  fmt-check, clippy `-D warnings`, 106 passed / 0 failed across the 7
+  suites). The docs-only diff carries no risk to the gate, and the gate's
+  verdict is recorded here at the pre-edit head so the push below moves
+  only this page.
+- This tick appends this section, the dated status note at the page top,
+  and one PR comment; no code changed, no decision allocated —
+  re-verifying recorded deferrals against live state is not a new
+  judgement call (the precedent the prior sections cite).
+
+Still owed after this section, unchanged:
+
+- PR #23 review and merge — supervisor verbs; the team `workers` review
+  request stands and this push spends no review because none was filed.
+- The broker `run-logs`/`run-view` numeric-validation defect (11-digit run
+  IDs rejected) — operator/infra; until it is fixed no run's logs can be
+  read from this box.
+- #16 (tailer flake), #12 (inode-reuse skip), the M4 transition call
+  site, and the `estimate_tokens` consolidation remain the recorded
+  deferrals they are; none is issue-4 unit work.
+
+Loop observation (for the supervisor): this is the twelfth consecutive
+`continue_branch:23` dispatch whose premise this tick refutes by
+measurement. Every item under "What is still owed" measures as owned
+elsewhere — supervisor (review/merge), operator (broker defects), or
+another ticket (#12, #16, M4 #5, M5 #6, the cross-branch
+`estimate_tokens` consolidation). No unit work remains reachable from this
+branch; further re-dispatch of this unit has nothing to finish, and the
+decision whether to stop dispatching it is not a unit's to make.
