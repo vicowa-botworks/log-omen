@@ -26,6 +26,9 @@ pub enum Error {
     #[error("alert sink: {0}")]
     Alert(String),
 
+    #[error("filter rule: {0}")]
+    Filter(String),
+
     #[error("web: {0}")]
     Web(String),
 }

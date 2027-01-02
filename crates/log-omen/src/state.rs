@@ -52,6 +52,8 @@ CREATE TABLE IF NOT EXISTS filters (
     author        TEXT NOT NULL,
     hits          INTEGER NOT NULL DEFAULT 0,
     justification TEXT,
+    samples       TEXT,
+    expected_hit_rate REAL,
     created_at    TEXT NOT NULL,
     updated_at    TEXT NOT NULL
 );
@@ -88,6 +90,59 @@ pub struct State {
     conn: Mutex<Connection>,
 }
 
+/// A rule ready to be inserted. The store is the single mutator for rule
+/// state (the findings-hook discipline, applied to rules): `insert_filter`
+/// journals the insertion itself, so no caller can land a rule off the
+/// books (D-0006).
+#[derive(Debug, Clone)]
+pub struct NewFilter {
+    pub source: Option<String>,
+    /// `"regex"` or `"contains"`.
+    pub kind: String,
+    pub pattern: String,
+    /// `"proposed"`, `"active"` or `"retired"`.
+    pub status: String,
+    /// `"builtin"`, `"learned"` or `"operator"`.
+    pub author: String,
+    pub justification: Option<String>,
+    /// Sample lines the rule would hide — the proposal's evidence.
+    pub samples: Vec<String>,
+    /// Projected share of window lines the rule would match, 0.0..=1.0.
+    pub expected_hit_rate: Option<f64>,
+}
+
+/// One stored rule, shaped for the wire: the UI's filter table and the
+/// proposal loop read the same row.
+#[derive(Debug, Clone, Serialize)]
+pub struct FilterRow {
+    pub id: i64,
+    pub source: Option<String>,
+    pub kind: String,
+    pub pattern: String,
+    pub status: String,
+    pub author: String,
+    pub hits: i64,
+    pub justification: Option<String>,
+    pub samples: Vec<String>,
+    pub expected_hit_rate: Option<f64>,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+/// One journal row, joined to its rule where one exists. Rejected
+/// proposals carry `filter_id` -1 and `pattern: None`; their detail
+/// carries the reason.
+#[derive(Debug, Clone, Serialize)]
+pub struct RuleEvent {
+    pub id: i64,
+    pub filter_id: i64,
+    pub event: String,
+    pub detail: Option<String>,
+    pub at: String,
+    pub pattern: Option<String>,
+    pub rule_source: Option<String>,
+}
+
 impl State {
     /// Open (creating if needed) the state database at `path`; `None` = in-memory.
     pub fn open(path: Option<&Path>) -> crate::Result<Self> {
@@ -102,6 +157,7 @@ impl State {
         };
         conn.execute_batch("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;")?;
         conn.execute_batch(SCHEMA)?;
+        migrate_filters(&conn)?;
         Ok(Self {
             conn: Mutex::new(conn),
         })
@@ -215,30 +271,126 @@ impl State {
 
     // ---- filters -----------------------------------------------------------
 
-    /// Persist a rule; returns its id. Callers must respect the
-    /// no-suppress-above-err invariant (D-0006) before proposing learned rules.
-    #[allow(clippy::too_many_arguments)]
-    pub fn insert_filter(
-        &self,
-        source: Option<&str>,
-        kind: &str,
-        pattern: &str,
-        status: &str,
-        author: &str,
-        justification: Option<&str>,
-    ) -> crate::Result<i64> {
+    /// Persist a rule and journal it. Returns its id. Callers must respect
+    /// the no-suppress-above-err invariant (D-0006) before proposing learned
+    /// rules; the journal entry names the author, so suppression is always
+    /// attributable after the fact.
+    pub fn insert_filter(&self, f: &NewFilter) -> crate::Result<i64> {
         let now = utc_now();
+        let samples = serde_json::to_string(&f.samples)?;
         self.conn().execute(
             "INSERT INTO filters (source, kind, pattern, status, author, hits,
-                                  justification, created_at, updated_at)
-             VALUES (?1,?2,?3,?4,?5,0,?6,?7,?7)",
-            params![source, kind, pattern, status, author, justification, now],
+                                  justification, samples, expected_hit_rate,
+                                  created_at, updated_at)
+             VALUES (?1,?2,?3,?4,?5,0,?6,?7,?8,?9,?9)",
+            params![
+                f.source,
+                f.kind,
+                f.pattern,
+                f.status,
+                f.author,
+                f.justification,
+                samples,
+                f.expected_hit_rate,
+                now
+            ],
         )?;
-        Ok(self.conn().last_insert_rowid())
+        let id = self.conn().last_insert_rowid();
+        self.journal_rule_event(id, "proposed", Some(&format!("author={}", f.author)))?;
+        Ok(id)
+    }
+
+    /// Every stored rule, oldest first. Builtin rules live in code and are
+    /// not rows; this lists what the store carries.
+    pub fn list_filters(&self) -> crate::Result<Vec<FilterRow>> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare(
+            "SELECT id, source, kind, pattern, status, author, hits, justification,
+                    samples, expected_hit_rate, created_at, updated_at
+             FROM filters ORDER BY id",
+        )?;
+        let rows = stmt.query_map([], Self::map_filter_row)?;
+        rows.collect::<rusqlite::Result<Vec<_>>>()
+            .map_err(Into::into)
+    }
+
+    pub fn get_filter(&self, id: i64) -> crate::Result<Option<FilterRow>> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare(
+            "SELECT id, source, kind, pattern, status, author, hits, justification,
+                    samples, expected_hit_rate, created_at, updated_at
+             FROM filters WHERE id = ?1",
+        )?;
+        let mut rows = stmt.query_map(params![id], Self::map_filter_row)?;
+        match rows.next() {
+            Some(r) => Ok(Some(r?)),
+            None => Ok(None),
+        }
+    }
+
+    fn map_filter_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<FilterRow> {
+        let samples_json: Option<String> = row.get(8)?;
+        Ok(FilterRow {
+            id: row.get(0)?,
+            source: row.get(1)?,
+            kind: row.get(2)?,
+            pattern: row.get(3)?,
+            status: row.get(4)?,
+            author: row.get(5)?,
+            hits: row.get(6)?,
+            justification: row.get(7)?,
+            samples: samples_json
+                .as_deref()
+                .and_then(|s| serde_json::from_str(s).ok())
+                .unwrap_or_default(),
+            expected_hit_rate: row.get(9)?,
+            created_at: row.get(10)?,
+            updated_at: row.get(11)?,
+        })
+    }
+
+    /// The legal rule-status moves, as the store enforces them: a proposal is
+    /// promoted to active or dismissed to retired; an active rule is retired;
+    /// retired is terminal — nothing is ever deleted, and a retired rule is
+    /// not silently revived (PLAN.md §2.4). Any other move is refused here,
+    /// in the one mutator, not by caller discipline.
+    fn legal_status_move(from: &str, to: &str) -> bool {
+        matches!(
+            (from, to),
+            ("proposed", "active") | ("proposed", "retired") | ("active", "retired")
+        )
+    }
+
+    /// Move a rule's status and journal the move. `actor` names who caused it
+    /// ("operator", or "auto-promote: hits N >= T"); the journal entry is
+    /// written inside the mutator so no transition can escape the audit.
+    pub fn set_filter_status(&self, id: i64, to: &str, actor: &str) -> crate::Result<()> {
+        let current = self
+            .get_filter(id)?
+            .ok_or_else(|| crate::Error::Filter(format!("no filter with id {id}")))?;
+        if !Self::legal_status_move(&current.status, to) {
+            return Err(crate::Error::Filter(format!(
+                "illegal status move {} -> {} for filter {id}",
+                current.status, to
+            )));
+        }
+        let event = if to == "active" {
+            "promoted"
+        } else {
+            "retired"
+        };
+        self.conn().execute(
+            "UPDATE filters SET status = ?2, updated_at = ?3 WHERE id = ?1",
+            params![id, to, utc_now()],
+        )?;
+        self.journal_rule_event(id, event, Some(actor))?;
+        Ok(())
     }
 
     /// Journal a rule change (promotion, retirement, edit). Auditing of
-    /// suppression is a hard requirement (D-0006).
+    /// suppression is a hard requirement (D-0006). `filter_id` -1 is the
+    /// documented sentinel for a rejected proposal: no rule row exists, but
+    /// the rejection must still be on the books with its reason.
     pub fn journal_rule_event(
         &self,
         filter_id: i64,
@@ -250,6 +402,32 @@ impl State {
             params![filter_id, event, detail, utc_now()],
         )?;
         Ok(())
+    }
+
+    /// The rule-change journal, newest first (PLAN.md §2.4: every rule
+    /// change is journaled, so suppression is explainable after an
+    /// incident).
+    pub fn list_rule_events(&self, limit: usize) -> crate::Result<Vec<RuleEvent>> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare(
+            "SELECT e.id, e.filter_id, e.event, e.detail, e.at,
+                    f.pattern, f.source
+             FROM rule_events e LEFT JOIN filters f ON f.id = e.filter_id
+             ORDER BY e.id DESC LIMIT ?1",
+        )?;
+        let rows = stmt.query_map(params![limit as i64], |row| {
+            Ok(RuleEvent {
+                id: row.get(0)?,
+                filter_id: row.get(1)?,
+                event: row.get(2)?,
+                detail: row.get(3)?,
+                at: row.get(4)?,
+                pattern: row.get(5)?,
+                rule_source: row.get(6)?,
+            })
+        })?;
+        rows.collect::<rusqlite::Result<Vec<_>>>()
+            .map_err(Into::into)
     }
 
     pub fn bump_filter_hits(&self, filter_id: i64, by: i64) -> crate::Result<()> {
@@ -323,6 +501,26 @@ impl State {
 
 fn utc_now() -> String {
     chrono::Utc::now().to_rfc3339()
+}
+
+/// Bring an older `filters` table up to the current schema without a wipe:
+/// the evidence columns (`samples`, `expected_hit_rate`) arrive via
+/// `ALTER TABLE ADD COLUMN` when `PRAGMA table_info` says they are missing.
+/// Idempotent — a current database finds nothing to add and pays one
+/// pragma. `CREATE TABLE IF NOT EXISTS` never touches an existing table, so
+/// without this a database from before M6 would open without the columns the
+/// proposal loop writes (D-0027).
+fn migrate_filters(conn: &Connection) -> crate::Result<()> {
+    let mut stmt = conn.prepare("PRAGMA table_info(filters)")?;
+    let have: Vec<String> = stmt
+        .query_map([], |row| row.get::<_, String>(1))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    for (name, decl) in [("samples", "TEXT"), ("expected_hit_rate", "REAL")] {
+        if !have.iter().any(|c| c == name) {
+            conn.execute_batch(&format!("ALTER TABLE filters ADD COLUMN {name} {decl};"))?;
+        }
+    }
+    Ok(())
 }
 
 fn category_str(c: Category) -> &'static str {
@@ -458,19 +656,191 @@ mod tests {
     fn filters_and_rule_journal() {
         let st = State::open(None).unwrap();
         let id = st
-            .insert_filter(
-                Some("auth"),
-                "contains",
-                "session opened for user",
-                "proposed",
-                "learned",
-                Some("routine pam session chatter"),
-            )
+            .insert_filter(&NewFilter {
+                source: Some("auth".into()),
+                kind: "contains".into(),
+                pattern: "session opened for user".into(),
+                status: "proposed".into(),
+                author: "learned".into(),
+                justification: Some("routine pam session chatter".into()),
+                samples: vec!["pam_unix(session): session opened for user a".into()],
+                expected_hit_rate: Some(0.4),
+            })
             .unwrap();
         st.bump_filter_hits(id, 12).unwrap();
         st.journal_rule_event(id, "promoted", Some("auto-promote threshold reached"))
             .unwrap();
         assert_eq!(st.filter_hits(id).unwrap(), 12);
-        assert_eq!(st.rule_event_count().unwrap(), 1);
+        assert_eq!(st.rule_event_count().unwrap(), 2);
+    }
+
+    #[test]
+    fn insert_journals_the_rule_with_its_author() {
+        // D-0006's audit half: the insertion itself lands on the books, so
+        // no caller can create a rule off the journal.
+        let st = State::open(None).unwrap();
+        let id = st
+            .insert_filter(&NewFilter {
+                source: None,
+                kind: "regex".into(),
+                pattern: "retry".into(),
+                status: "proposed".into(),
+                author: "operator".into(),
+                justification: None,
+                samples: vec![],
+                expected_hit_rate: None,
+            })
+            .unwrap();
+        let events = st.list_rule_events(10).unwrap();
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].event, "proposed");
+        assert_eq!(events[0].filter_id, id);
+        assert_eq!(events[0].detail.as_deref(), Some("author=operator"));
+        assert_eq!(events[0].pattern.as_deref(), Some("retry"));
+    }
+
+    #[test]
+    fn filter_roundtrip_carries_evidence() {
+        let st = State::open(None).unwrap();
+        let id = st
+            .insert_filter(&NewFilter {
+                source: Some("syslog".into()),
+                kind: "regex".into(),
+                pattern: r"CRON\[\d+\]".into(),
+                status: "proposed".into(),
+                author: "learned".into(),
+                justification: Some("cron chatter".into()),
+                samples: vec![
+                    "CRON[1]: (root) CMD (x)".into(),
+                    "CRON[2]: (root) CMD (y)".into(),
+                ],
+                expected_hit_rate: Some(0.25),
+            })
+            .unwrap();
+        let row = st.get_filter(id).unwrap().unwrap();
+        assert_eq!(row.status, "proposed");
+        assert_eq!(row.author, "learned");
+        assert_eq!(row.samples.len(), 2);
+        assert_eq!(row.expected_hit_rate, Some(0.25));
+        assert_eq!(st.list_filters().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn status_moves_follow_the_drawn_edges_and_journal() {
+        let st = State::open(None).unwrap();
+        let id = st
+            .insert_filter(&NewFilter {
+                source: None,
+                kind: "contains".into(),
+                pattern: "noise".into(),
+                status: "proposed".into(),
+                author: "learned".into(),
+                justification: None,
+                samples: vec![],
+                expected_hit_rate: None,
+            })
+            .unwrap();
+
+        // proposed -> active is a promotion, journaled with its actor
+        st.set_filter_status(id, "active", "operator").unwrap();
+        assert_eq!(st.get_filter(id).unwrap().unwrap().status, "active");
+        // active -> retired is legal; retired is terminal
+        st.set_filter_status(id, "retired", "operator").unwrap();
+        assert_eq!(st.get_filter(id).unwrap().unwrap().status, "retired");
+        for to in ["active", "proposed", "retired"] {
+            let err = st.set_filter_status(id, to, "operator").unwrap_err();
+            assert!(
+                format!("{err}").contains("illegal status move"),
+                "retired rule accepted move to {to}: {err}"
+            );
+        }
+        // same-status no-ops are refused too: no journal noise
+        let id2 = st
+            .insert_filter(&NewFilter {
+                source: None,
+                kind: "contains".into(),
+                pattern: "noise2".into(),
+                status: "proposed".into(),
+                author: "learned".into(),
+                justification: None,
+                samples: vec![],
+                expected_hit_rate: None,
+            })
+            .unwrap();
+        assert!(st.set_filter_status(id2, "proposed", "operator").is_err());
+        // a missing id is an error, not a silent no-op
+        assert!(st.set_filter_status(9999, "active", "operator").is_err());
+
+        let events = st.list_rule_events(10).unwrap();
+        let names: Vec<&str> = events.iter().map(|e| e.event.as_str()).collect();
+        // newest first: id2's insertion, id's retirement, id's promotion,
+        // id's insertion. The refused moves journaled nothing.
+        assert_eq!(names, vec!["proposed", "retired", "promoted", "proposed"]);
+    }
+
+    #[test]
+    fn rejected_proposals_journal_under_the_sentinel_id() {
+        // No rule row exists for a rejected proposal, but the rejection is
+        // still on the books with its reason (issue #7 scope item 4).
+        let st = State::open(None).unwrap();
+        st.journal_rule_event(
+            -1,
+            "rejected",
+            Some("pattern matches a severity >= err line: kernel: I/O error"),
+        )
+        .unwrap();
+        let events = st.list_rule_events(10).unwrap();
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].filter_id, -1);
+        assert_eq!(events[0].event, "rejected");
+        assert!(events[0].pattern.is_none());
+        let detail = events[0].detail.clone().unwrap();
+        assert!(detail.contains("severity >= err"));
+    }
+
+    #[test]
+    fn an_old_schema_database_migrates_without_a_wipe() {
+        // A database written before the evidence columns existed must open
+        // with them added, keeping its rows (D-0027).
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("old.db");
+        {
+            let conn = Connection::open(&path).unwrap();
+            conn.execute_batch(
+                "CREATE TABLE filters (
+                    id INTEGER PRIMARY KEY, source TEXT, kind TEXT NOT NULL,
+                    pattern TEXT NOT NULL, status TEXT NOT NULL, author TEXT NOT NULL,
+                    hits INTEGER NOT NULL DEFAULT 0, justification TEXT,
+                    created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+                );
+                INSERT INTO filters (source, kind, pattern, status, author, hits,
+                                     justification, created_at, updated_at)
+                VALUES ('auth', 'contains', 'old noise', 'active', 'operator', 3,
+                        NULL, 't0', 't0');",
+            )
+            .unwrap();
+        }
+        let st = State::open(Some(&path)).unwrap();
+        let rows = st.list_filters().unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].pattern, "old noise");
+        assert_eq!(rows[0].hits, 3);
+        assert!(rows[0].samples.is_empty());
+        // and the new columns are writable on the migrated table
+        let id = st
+            .insert_filter(&NewFilter {
+                source: None,
+                kind: "contains".into(),
+                pattern: "new".into(),
+                status: "proposed".into(),
+                author: "learned".into(),
+                justification: None,
+                samples: vec!["s".into()],
+                expected_hit_rate: Some(0.1),
+            })
+            .unwrap();
+        let row = st.get_filter(id).unwrap().unwrap();
+        assert_eq!(row.samples, vec!["s".to_string()]);
+        assert_eq!(row.expected_hit_rate, Some(0.1));
     }
 }
