@@ -140,6 +140,50 @@ another unit, another ticket, or the operator:
   decision allocated — re-verifying recorded deferrals against live state is
   not a new judgement call (the precedent the prior section cites).
 
+## Re-verification (2027-01-02, third dispatch of `continue_branch:23`)
+
+The dispatch was re-issued a third time with the same premise ("the ledger
+still declares outstanding unit work at this head"). At HEAD `a40cd26`
+(= `origin/issue-4`, fetched with `git fetch --prune origin` this tick; the
+branch has not moved since the second-dispatch note committed) the premise
+is again refuted — no unit work is outstanding on this branch, and every
+owed-list item above remains a recorded deferral owned by another unit,
+another ticket, or the operator:
+
+- Branch: 7 ahead / 0 behind `origin/main` (`4275cc7`, merge-base = trunk
+  head); no sync owed. (The second-dispatch section's "6 ahead" was the
+  count at `1f07f45`, before this branch's own second-dispatch note
+  `a40cd26`.)
+- PR #23 read back from the API this tick: OPEN, head `a40cd26` (= local
+  HEAD), CI `test` SUCCESS on this head (completed 2027-01-02T11:28:04Z —
+  superseding the 10:52:14Z run on `1f07f45` recorded above), `reviews: []`,
+  `reviewDecision` empty, `mergeable: MERGEABLE`, `mergeStateStatus:
+  BLOCKED`. The review-request read (`abox pr-review-requests`) shows team
+  `workers` holding and no users — the empty `reviewDecision` is the
+  team-hold shape, not "nobody asked". The reviewer ask and the merge stay
+  the supervisor's path.
+- Code re-measured at this head: `estimate_tokens` still exactly one copy
+  (`agent.rs:73` "pub fn estimate_tokens(text: &str) -> usize {", bytes/4);
+  `transition_finding` (`state.rs:280` "pub fn transition_finding(") still
+  has no runtime caller — every call site sits inside `state.rs`'s
+  `mod tests` (opens at `state.rs:550`) plus one doc comment
+  (`agent.rs:363`); `spawn_all` still resolves the real detector via
+  `Config::provider_for` (`scheduler.rs:236` "let mut detector: Box<dyn
+  Detector> = match config.provider_for(&source) {");
+  `tests/detection_loop.rs` still carries its 5 `#[tokio::test]` tests.
+  The `issue-8` commits the consolidation item names (`7911429` /
+  `97c4591`) exist in this clone but `git merge-base --is-ancestor 7911429
+  HEAD` is false — there is nothing to consolidate on this branch.
+- `DECISIONS/D-0040.md` still assigns the runtime transition call site to
+  M4 (line 28 "with M4 passing it to `transition_finding`"); #5 (M4) and
+  #6 (M5) both still read OPEN from the API.
+- Issues #4, #5, #6, #12, #16 all read OPEN from the API this tick. Issue
+  #4's comment thread is empty; PR #23's thread carries only the two prior
+  ticks' re-verification comments — no new human verdict or directive.
+- This tick appends this section and one PR comment; no code changed, no
+  decision allocated — re-verifying recorded deferrals against live state
+  is not a new judgement call (the precedent the prior sections cite).
+
 ## Constraints a stranger would break
 
 - The dedup-rollback invariant: any new failure path between the
