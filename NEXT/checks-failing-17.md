@@ -40,7 +40,7 @@ green against the pre-push tree.
   propagate; the caller retries on the next cadence tick with the checkpoint
   untouched"). It is NOT the measured flake mechanism (the capture shows a
   successful stat reporting the old size), so it stays out of this fix's
-  scope; owed as its own change with its own decision.
+  scope; filed as issue #21 with the evidence, owed as its own change.
 - Issue #16 is not closed by this round: it fixes the two test sites
   measured here. #16's wider question — any other unsynchronized write path,
   and the kernel-visibility framing it raises — is untouched. Whoever works
