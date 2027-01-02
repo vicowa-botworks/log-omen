@@ -8,6 +8,11 @@ rule, the systemd unit, the install script, and the README pass. All on
 branch `issue-8`, PR #18. **Issue #8 scope items 1–6 now all carry landed
 code on this branch.**
 
+Tick 4 (2027-01-02, unit `continue_branch:18`) was a verification round:
+no code changed. The owed list below was re-verified item by item against
+the live tree and the API, every deferral still holds, and the unit file
+gained one offline measurement — see the tick-4 section.
+
 ## What this branch shipped
 
 - D-0029 (tick 1) — the egress redaction boundary, issue #8 scope item 1.
@@ -94,8 +99,11 @@ code on this branch.**
   on a clean VM works from the script" needs a clean VM. This box cannot
   boot the unit (no root, no systemd session), so the unit and the script's
   systemd steps rest on their recorded limits; the script's own
-  check-config step is the first measurement a clean box gets. The week-long
-  monitored run is the observation window after merge.
+  check-config step is the first measurement a clean box gets. Tick 4
+  narrowed one limit: `systemd-analyze verify` passes the unit file offline
+  (tick-4 section) — directive validity is measured; what the clean VM
+  still owes is boot-time semantics. The week-long monitored run is the
+  observation window after merge.
 - Issue #20 — the UI test-send button (filed with evidence; UI-only work,
   the endpoint contract is fixed and wire-proven).
 - Scope item 2's outage buffer now has a concrete home but no call site:
@@ -130,6 +138,50 @@ code on this branch.**
   authoritative last gate. D-0013's agent-side pass is now redundant with
   the boundary; removing it means editing issue-4's code and tests — leave
   to a dedicated unit, not required for any PR to land.
+
+## Tick-4 verification (2027-01-02, unit `continue_branch:18`)
+
+No unit work is outstanding at head `d53c24e`. This section records the
+measurements that establish it, so a later dispatch does not re-derive
+them — and does not mistake a deliberate deferral for dropped work.
+
+- The runtime-wiring deferrals hold: `SourceAgent` and `analyze_batch`
+  have zero references outside `agent.rs` — the runtime still runs
+  `StubDetector` (`scheduler.rs`: trait at :53, stub at :60). The outage
+  buffer, the `estimate_tokens` consolidation (both copies still present,
+  measured: `agent.rs:65` bytes/4 and `llm/mod.rs:116` chars/4) and the
+  batcher/boundary reconciliation (the single-line exception is still at
+  `agent.rs:73`) all stay owed to the unit that wires the runtime; the
+  ledger's "do not build unused" stands.
+- D-0013's agent-side redaction pass is still at `agent.rs:147`
+  (`if self.provider.redact.unwrap_or(true)`), still redundant with the
+  client boundary, still left to a dedicated unit — not required for any
+  PR to land.
+- Issue #20 reads OPEN from the API (measured this tick); it is separate
+  UI-only work with its own ticket.
+- New measurement for D-0036: `systemd-analyze verify` exists on this box
+  (systemd 259.9). Against `packaging/systemd/log-omen.service` the unit's
+  only complaint is `Command /usr/local/bin/log-omen is not executable` —
+  the binary this box has none of. A scratch fixture (in the tick's
+  scratch dir, discarded) with `ExecStart` pointed at an existing
+  executable verifies rc=0 with zero warnings on the unit: every directive
+  parses and is valid under systemd 259. What stays unverifiable here is
+  boot-time semantics only (strict-filesystem write behaviour, group
+  membership, journal access) — an older systemd on another box could
+  still reject a newer directive, so the clean-VM run remains the proof.
+- Branch position: at verification time HEAD `d53c24e` = `origin/issue-8`;
+  `origin/main` has since advanced 8 commits to `4275cc7` (merge-base of
+  this branch and main is `eb3ef56`, the PR #11 merge tick 2 took in;
+  `4275cc7` is PR #10 — issue-2's rotation-test fix, `source/`-only, no
+  file overlap with this branch's files) and the API reports
+  `mergeable=MERGEABLE`, so no sync commit is owed for this branch to
+  land; merge order stays the supervisor's. This tick adds one docs
+  commit — this page — and nothing else.
+- The PR title and body still carry the tick-1 wording. Both edit routes
+  are blocked by the broker shim, measured this tick: `gh issue edit 18
+  --title ...` exits 2 ("the issue-edit verb adds one label"), and
+  `--body-file` is refused the same way. The tick-3 and tick-4 PR comments
+  are the live state record until a person can edit the PR.
 
 ## Constraints a stranger would break
 
