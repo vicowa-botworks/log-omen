@@ -108,6 +108,38 @@ and each still measures as owed:
   decision allocated — re-verifying recorded deferrals against live state
   is not a new judgement call (issue-8 tick-4/5/6 set the precedent).
 
+## Re-verification (2027-01-02, second dispatch of `continue_branch:23`)
+
+The dispatch was re-issued with the same premise ("the ledger still declares
+outstanding unit work at this head"). At HEAD `1f07f45` (= `origin/issue-4`,
+fetched this tick; the branch has not moved since the prior section was
+committed) the premise is again refuted — no unit work is outstanding on this
+branch, and every owed-list item above remains a recorded deferral owned by
+another unit, another ticket, or the operator:
+
+- Branch: 6 ahead / 0 behind `origin/main` (`4275cc7`, merge-base = trunk
+  head); no sync owed. (The prior section's "5 ahead" was the count at
+  `7565abf`, before this branch's own ledger commit `1f07f45`.)
+- PR #23 read back this tick: OPEN, head `1f07f45` (= local HEAD), CI `test`
+  SUCCESS on this head, completed 2027-01-02T10:52:14Z (superseding the
+  10:02:30Z run on `7565abf` recorded above), `reviews: []`, `reviewDecision`
+  empty, `mergeable: MERGEABLE`, `mergeStateStatus: BLOCKED`. The review ask
+  and the merge stay the supervisor's path.
+- Code re-measured at this head: `estimate_tokens` still exactly one copy
+  (`agent.rs:73` "pub fn estimate_tokens(text: &str) -> usize {", bytes/4);
+  `transition_finding` (`state.rs:280` "pub fn transition_finding(") still
+  has no runtime caller — only `state.rs` unit tests and an `agent.rs` doc
+  comment; `spawn_all` still resolves the real detector via
+  `Config::provider_for` (`scheduler.rs:236` "let mut detector: Box<dyn
+  Detector> = match config.provider_for(&source) {");
+  `tests/detection_loop.rs` still carries its 5 tests.
+- Issues #4, #5, #6, #12, #16 all read OPEN from the API this tick. Issue #4's
+  thread is empty; PR #23's thread carries only the prior tick's
+  re-verification comment.
+- This tick adds this section and one PR comment; no code changed, no
+  decision allocated — re-verifying recorded deferrals against live state is
+  not a new judgement call (the precedent the prior section cites).
+
 ## Constraints a stranger would break
 
 - The dedup-rollback invariant: any new failure path between the
