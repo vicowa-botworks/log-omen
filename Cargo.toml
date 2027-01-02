@@ -15,6 +15,7 @@ clap = { version = "4", features = ["derive"] }
 futures = "0.3"
 regex = "1"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+mockito = "1"
 rusqlite = { version = "0.32", features = ["bundled"] }
 rust-embed = { version = "8", features = ["debug-embed"] }
 serde = { version = "1", features = ["derive"] }

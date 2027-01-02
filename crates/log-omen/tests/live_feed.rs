@@ -40,6 +40,7 @@ async fn spawn_web(state: Arc<State>, events: EventBus, config: Config) -> Strin
         state,
         events,
         started_at: std::time::Instant::now(),
+        telegram: None,
     });
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();

@@ -9,11 +9,12 @@ use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::Arc;
 
 use axum::response::IntoResponse;
-use axum::routing::get;
+use axum::routing::{get, post};
 use axum::Router;
 use rust_embed::RustEmbed;
 use tokio::sync::broadcast;
 
+use crate::alert::TelegramSink;
 use crate::config::Config;
 use crate::events::EventBus;
 use crate::state::State;
@@ -32,6 +33,10 @@ pub struct WebState {
     /// connected UI without a refresh.
     pub events: EventBus,
     pub started_at: std::time::Instant,
+    /// The configured Telegram sink, if any: `None` when no chat id or no
+    /// token is set, and `/api/alerts/test` refuses in that case rather
+    /// than pretending to deliver.
+    pub telegram: Option<Arc<TelegramSink>>,
 }
 
 /// Build the router. `config` drives the bind/token checks at serve time;
@@ -45,6 +50,7 @@ pub fn router(web: Arc<WebState>) -> Router {
         .route("/api/filters", get(api::filters))
         .route("/api/sources", get(api::sources))
         .route("/api/providers", get(api::providers))
+        .route("/api/alerts/test", post(api::test_alert))
         .route("/ui/{*path}", get(ui_asset))
         .route("/", get(ui_index))
         .with_state(web)
@@ -109,11 +115,13 @@ pub async fn serve(
     mut shutdown: broadcast::Receiver<()>,
 ) -> crate::Result<()> {
     let addr = validate_listen(&config)?;
+    let telegram = config.telegram_sink().map(Arc::new);
     let web = Arc::new(WebState {
         config: Arc::new(config),
         state,
         events,
         started_at: std::time::Instant::now(),
+        telegram,
     });
     let app = router(web);
     let listener = tokio::net::TcpListener::bind(addr).await?;

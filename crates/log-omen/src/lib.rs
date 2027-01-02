@@ -4,7 +4,7 @@
 //! implements. Module map:
 //!
 //! - [`config`]   — TOML configuration, secrets handling (0600, env override, masking)
-//! - [`state`]    — SQLite state: checkpoints, findings, filter rules, rule journal
+//! - [`state`]    — SQLite state: checkpoints, findings lifecycle, quarantine, filter rules, rule journal
 //! - [`events`]   — runtime event bus behind the web live feed (M4)
 //! - [`model`]    — shared types: severity, log lines, findings, categories
 //! - [`source`]   — log sources: journald and files
@@ -13,7 +13,7 @@
 //! - [`llm`]      — OpenAI-compatible provider client + egress redaction
 //! - [`agent`]    — per-source analysis sub-agents
 //! - [`detect`]   — verdict parsing and alert routing
-//! - [`alert`]    — sinks: Telegram
+//! - [`alert`]    — routing + sinks: per-finding cooldown, Telegram
 //! - [`web`]      — axum server, REST API, SSE, embedded UI
 //! - [`scheduler`]  — runtime loop: per-source polling, checkpoints, shutdown (M1)
 

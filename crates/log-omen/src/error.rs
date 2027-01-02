@@ -26,6 +26,9 @@ pub enum Error {
     #[error("alert sink: {0}")]
     Alert(String),
 
+    #[error("invalid finding transition: {from} -> {to}")]
+    InvalidTransition { from: String, to: String },
+
     #[error("web: {0}")]
     Web(String),
 }

@@ -113,6 +113,11 @@ pub struct ProviderConfig {
     pub api_key: Option<String>,
     pub timeout_secs: Option<u64>,
     pub max_batch_tokens: Option<u32>,
+    /// Egress redaction (D-0005): absent or `true` masks credential-shaped
+    /// strings before the prompt leaves the process. `false` is an explicit
+    /// opt-out for a local provider that may keep them (PLAN.md §3).
+    #[serde(default)]
+    pub redact: Option<bool>,
 }
 
 impl Default for ProviderConfig {
@@ -124,6 +129,7 @@ impl Default for ProviderConfig {
             api_key: None,
             timeout_secs: Some(120),
             max_batch_tokens: Some(4096),
+            redact: None,
         }
     }
 }
@@ -264,6 +270,17 @@ impl Config {
             .or_else(|| self.telegram.bot_token.clone().filter(|v| !v.is_empty()))
     }
 
+    /// The Telegram sink, if configured: a chat id AND a token (env wins)
+    /// must both be present, or there is nowhere to deliver. One
+    /// construction path for every consumer — the web layer's test-send
+    /// endpoint now, the detection-loop alert hook when #4 lands — so the
+    /// secret handling (D-0005) lives in exactly one place.
+    pub fn telegram_sink(&self) -> Option<crate::alert::TelegramSink> {
+        let token = self.telegram_token()?;
+        let chat_id = self.telegram.chat_id.clone().filter(|v| !v.is_empty())?;
+        Some(crate::alert::TelegramSink::new(token, chat_id))
+    }
+
     /// The provider a source's agent should use.
     pub fn provider_for(&self, source: &SourceConfig) -> Option<&ProviderConfig> {
         let name = source
@@ -318,6 +335,19 @@ fn warn_if_loose_permissions(_path: &Path) {}
 mod tests {
     use super::*;
 
+    #[test]
+    fn telegram_sink_needs_both_chat_id_and_token() {
+        // No chat id: nowhere to deliver, whatever the token situation.
+        let mut cfg = Config::default();
+        cfg.telegram.bot_token = Some("t".into());
+        assert!(cfg.telegram_sink().is_none());
+
+        // Chat id + file token: a sink. The token resolves from env or
+        // file, so this holds regardless of the test environment.
+        cfg.telegram.chat_id = Some("42".into());
+        assert!(cfg.telegram_sink().is_some());
+    }
+
     const SAMPLE: &str = r#"
 [server]
 listen = "127.0.0.1:9000"
@@ -361,6 +391,8 @@ dedup_window_secs = 600
         assert_eq!(cfg.filter.auto_promote_threshold, 50);
         assert!(!cfg.source[0].auto_promote);
         assert_eq!(cfg.llm.provider[0].timeout_secs, Some(120));
+        // redaction is on unless a provider opts out (D-0005)
+        assert_eq!(cfg.llm.provider[0].redact, None);
         assert_eq!(cfg.runtime.poll_interval_secs, 5);
     }
 
@@ -397,6 +429,7 @@ dedup_window_secs = 600
             api_key: None,
             timeout_secs: None,
             max_batch_tokens: None,
+            redact: None,
         });
         let mut auth = cfg.source[0].clone();
         assert_eq!(cfg.provider_for(&auth).unwrap().name, "local");
