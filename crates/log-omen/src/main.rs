@@ -153,7 +153,11 @@ fn tokio_runtime(explicit: &Option<PathBuf>) -> i32 {
         }
 
         let state_path = cfg.state.path.clone().or_else(Config::default_state_path);
-        let state = match State::open(state_path.as_deref()) {
+        // The event bus is shared by the store (publishes persisted findings)
+        // and the web server (streams them on /api/events): one bus, both
+        // ends wired at construction (D-0021).
+        let events = log_omen::events::EventBus::new(64);
+        let state = match State::open_with_events(state_path.as_deref(), events.clone()) {
             Ok(s) => Arc::new(s),
             Err(e) => {
                 tracing::error!("state: {e}");
@@ -181,7 +185,7 @@ fn tokio_runtime(explicit: &Option<PathBuf>) -> i32 {
         }
 
         let rx = tx.subscribe();
-        let result = log_omen::web::serve(cfg, state, rx).await;
+        let result = log_omen::web::serve(cfg, state, events, rx).await;
         // Whatever ended the server, let every source task run its final
         // flush poll and exit before the process goes.
         let _ = tx.send(());

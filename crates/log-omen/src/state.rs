@@ -15,6 +15,7 @@ use std::sync::MutexGuard;
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
 
+use crate::events::{EventBus, RtEvent};
 use crate::model::{Category, Finding, FindingStatus, Impact, Severity};
 
 const SCHEMA: &str = r#"
@@ -81,11 +82,25 @@ pub struct Checkpoint {
 
 pub struct State {
     conn: Mutex<Connection>,
+    /// Runtime event bus; `None` for store-only uses (`check-config`, unit
+    /// tests). When set, findings mutations publish on it so connected UIs
+    /// see them without a refresh (D-0021).
+    events: Option<EventBus>,
 }
 
 impl State {
     /// Open (creating if needed) the state database at `path`; `None` = in-memory.
     pub fn open(path: Option<&Path>) -> crate::Result<Self> {
+        Self::open_inner(path, None)
+    }
+
+    /// Open the store wired to the runtime event bus: every persisted
+    /// finding is published to connected UIs (D-0021).
+    pub fn open_with_events(path: Option<&Path>, events: EventBus) -> crate::Result<Self> {
+        Self::open_inner(path, Some(events))
+    }
+
+    fn open_inner(path: Option<&Path>, events: Option<EventBus>) -> crate::Result<Self> {
         let conn = match path {
             Some(p) => {
                 if let Some(parent) = p.parent() {
@@ -99,6 +114,7 @@ impl State {
         conn.execute_batch(SCHEMA)?;
         Ok(Self {
             conn: Mutex::new(conn),
+            events,
         })
     }
 
@@ -177,6 +193,13 @@ impl State {
                 f.updated_at,
             ],
         )?;
+        // Emit after the durable write: a stream event must never precede
+        // the row it describes (the same ordering discipline as checkpoints,
+        // D-0007). Emission lives here, in the mutator, so no caller can
+        // skip it (D-0021).
+        if let Some(bus) = &self.events {
+            bus.publish(RtEvent::FindingNew { finding: f.clone() });
+        }
         Ok(())
     }
 
@@ -396,6 +419,21 @@ mod tests {
         assert_eq!(f.impact, Impact::Exposure);
         assert_eq!(f.severity, Severity::Crit);
         assert_eq!(f.evidence, vec!["Failed password for root".to_string()]);
+    }
+
+    #[test]
+    fn insert_finding_publishes_on_the_event_bus() {
+        use crate::events::EventBus;
+        let bus = EventBus::new(4);
+        let mut rx = bus.subscribe();
+        let st = State::open_with_events(None, bus).unwrap();
+        st.insert_finding(&sample_finding("f-bus")).unwrap();
+        match rx.try_recv() {
+            Ok(crate::events::RtEvent::FindingNew { finding }) => {
+                assert_eq!(finding.id, "f-bus");
+            }
+            other => panic!("expected finding_new, got {other:?}"),
+        }
     }
 
     #[test]

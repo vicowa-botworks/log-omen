@@ -15,6 +15,7 @@ use rust_embed::RustEmbed;
 use tokio::sync::broadcast;
 
 use crate::config::Config;
+use crate::events::EventBus;
 use crate::state::State;
 
 /// The UI is embedded into the binary: one artifact, no asset server,
@@ -26,6 +27,10 @@ struct Ui;
 pub struct WebState {
     pub config: Arc<Config>,
     pub state: Arc<State>,
+    /// Runtime event bus behind `/api/events` (D-0021). The same bus the
+    /// state store publishes through, so a persisted finding reaches every
+    /// connected UI without a refresh.
+    pub events: EventBus,
     pub started_at: std::time::Instant,
 }
 
@@ -98,12 +103,14 @@ async fn ui_asset(
 pub async fn serve(
     config: Config,
     state: Arc<State>,
+    events: EventBus,
     mut shutdown: broadcast::Receiver<()>,
 ) -> crate::Result<()> {
     let addr = validate_listen(&config)?;
     let web = Arc::new(WebState {
         config: Arc::new(config),
         state,
+        events,
         started_at: std::time::Instant::now(),
     });
     let app = router(web);
