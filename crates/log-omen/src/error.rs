@@ -29,6 +29,9 @@ pub enum Error {
     #[error("filter rule: {0}")]
     Filter(String),
 
+    #[error("invalid finding transition: {from} -> {to}")]
+    InvalidTransition { from: String, to: String },
+
     #[error("web: {0}")]
     Web(String),
 }

@@ -98,6 +98,7 @@ mod tests {
             api_key: None,
             timeout_secs: None,
             max_batch_tokens: None,
+            redact: None,
         };
         assert_eq!(chat_url(&p), "http://127.0.0.1:11434/v1/chat/completions");
     }

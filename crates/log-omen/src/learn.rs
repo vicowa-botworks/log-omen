@@ -493,6 +493,7 @@ mod tests {
                 api_key: None,
                 timeout_secs: Some(5),
                 max_batch_tokens: None,
+                redact: None,
             },
             None,
         )
