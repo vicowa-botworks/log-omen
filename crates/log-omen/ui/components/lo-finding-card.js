@@ -16,6 +16,7 @@ template.innerHTML = `
     .summary { margin: .4rem 0; }
     .impact { font-size: .8rem; color: var(--lo-crit, #ff6b6b); }
     .action { font-size: .8rem; color: var(--lo-muted, #8b93a7); }
+    .self { font-size: .75rem; font-weight: 700; color: var(--lo-warn, #ffc078); }
     ul { margin: .3rem 0; padding-left: 1.2rem; font-size: .8rem; }
   </style>
   <div class="card" id="card">
@@ -25,6 +26,7 @@ template.innerHTML = `
       <span class="src" id="src"></span>
     </div>
     <div class="summary" id="summary"></div>
+    <div class="self" id="self" hidden>⚠ self-target — implicates log-omen's own files; flagged, not auto-acted</div>
     <div class="impact" id="impact"></div>
     <ul id="evidence"></ul>
     <div class="action" id="action"></div>
@@ -49,6 +51,7 @@ export class LoFindingCard extends HTMLElement {
     q("cat").textContent = f.category ?? "";
     q("src").textContent = f.source ?? "";
     q("summary").textContent = f.summary ?? "";
+    q("self").hidden = !f.self_target;
     q("impact").textContent =
       f.impact && f.impact !== "none" ? `impact: ${f.impact}` : "";
     const ev = q("evidence");

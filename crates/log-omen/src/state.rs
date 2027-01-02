@@ -29,18 +29,19 @@ CREATE TABLE IF NOT EXISTS checkpoints (
 );
 
 CREATE TABLE IF NOT EXISTS findings (
-    id         TEXT PRIMARY KEY,
-    source     TEXT NOT NULL,
-    category   TEXT NOT NULL,
-    severity   TEXT NOT NULL,
-    impact     TEXT NOT NULL,
-    summary    TEXT NOT NULL,
-    evidence   TEXT NOT NULL,
-    action     TEXT NOT NULL,
-    confidence REAL NOT NULL,
-    status     TEXT NOT NULL,
-    created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL
+    id          TEXT PRIMARY KEY,
+    source      TEXT NOT NULL,
+    category    TEXT NOT NULL,
+    severity    TEXT NOT NULL,
+    impact      TEXT NOT NULL,
+    summary     TEXT NOT NULL,
+    evidence    TEXT NOT NULL,
+    action      TEXT NOT NULL,
+    confidence  REAL NOT NULL,
+    status      TEXT NOT NULL,
+    created_at  TEXT NOT NULL,
+    updated_at  TEXT NOT NULL,
+    self_target INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS findings_status_created ON findings(status, created_at);
 
@@ -134,7 +135,27 @@ fn finding_row(row: &rusqlite::Row) -> rusqlite::Result<Finding> {
         status: status_parse(&row.get::<_, String>(9)?),
         created_at: row.get(10)?,
         updated_at: row.get(11)?,
+        self_target: row.get(12)?,
     })
+}
+
+/// Migration (issue #8 scope item 3): `findings` gained `self_target`.
+/// `CREATE TABLE IF NOT EXISTS` never touches a table that already exists,
+/// so a database created before the column existed keeps its rows — read
+/// back at the default, `false` — and the column is added here when
+/// missing. New databases get it from the schema itself.
+fn ensure_findings_self_target(conn: &Connection) -> crate::Result<()> {
+    let mut stmt = conn.prepare("PRAGMA table_info(findings)")?;
+    let columns: Vec<String> = stmt
+        .query_map([], |row| row.get(1))?
+        .filter_map(|r| r.ok())
+        .collect();
+    if !columns.iter().any(|c| c == "self_target") {
+        conn.execute_batch(
+            "ALTER TABLE findings ADD COLUMN self_target INTEGER NOT NULL DEFAULT 0",
+        )?;
+    }
+    Ok(())
 }
 
 pub struct State {
@@ -155,6 +176,7 @@ impl State {
         };
         conn.execute_batch("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;")?;
         conn.execute_batch(SCHEMA)?;
+        ensure_findings_self_target(&conn)?;
         Ok(Self {
             conn: Mutex::new(conn),
         })
@@ -218,8 +240,8 @@ impl State {
         self.conn().execute(
             "INSERT INTO findings
                 (id, source, category, severity, impact, summary, evidence, action,
-                 confidence, status, created_at, updated_at)
-             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)",
+                 confidence, status, created_at, updated_at, self_target)
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)",
             params![
                 f.id,
                 f.source,
@@ -233,6 +255,7 @@ impl State {
                 status_str(f.status),
                 f.created_at,
                 f.updated_at,
+                f.self_target,
             ],
         )?;
         Ok(())
@@ -242,7 +265,7 @@ impl State {
         let conn = self.conn();
         let mut stmt = conn.prepare(
             "SELECT id, source, category, severity, impact, summary, evidence, action,
-                    confidence, status, created_at, updated_at
+                    confidence, status, created_at, updated_at, self_target
              FROM findings ORDER BY created_at DESC LIMIT ?1",
         )?;
         let rows = stmt.query_map(params![limit as i64], finding_row)?;
@@ -254,7 +277,7 @@ impl State {
         let conn = self.conn();
         let mut stmt = conn.prepare(
             "SELECT id, source, category, severity, impact, summary, evidence, action,
-                    confidence, status, created_at, updated_at
+                    confidence, status, created_at, updated_at, self_target
              FROM findings WHERE id = ?1",
         )?;
         let mut rows = stmt.query_map(params![id], finding_row)?;
@@ -564,6 +587,7 @@ mod tests {
             status: FindingStatus::Open,
             created_at: utc_now(),
             updated_at: utc_now(),
+            self_target: false,
         }
     }
 
@@ -603,6 +627,49 @@ mod tests {
         assert_eq!(f.impact, Impact::Exposure);
         assert_eq!(f.severity, Severity::Crit);
         assert_eq!(f.evidence, vec!["Failed password for root".to_string()]);
+        assert!(!f.self_target);
+        // the self-target marker survives the round trip in both states
+        let mut flagged = sample_finding("f-2");
+        flagged.self_target = true;
+        st.insert_finding(&flagged).unwrap();
+        assert!(st.get_finding("f-2").unwrap().unwrap().self_target);
+    }
+
+    #[test]
+    fn self_target_column_migrates_a_legacy_database() {
+        // A database created before the column existed: the legacy
+        // 12-column findings table with one row. State::open must add the
+        // column, read the old row back at the default, and take new rows
+        // carrying the flag (issue #8 scope item 3).
+        let path = std::env::temp_dir().join(format!("log-omen-migrate-{}.db", uuid::Uuid::new_v4()));
+        {
+            let conn = rusqlite::Connection::open(&path).unwrap();
+            conn.execute_batch(
+                "CREATE TABLE findings (
+                    id TEXT PRIMARY KEY, source TEXT NOT NULL, category TEXT NOT NULL,
+                    severity TEXT NOT NULL, impact TEXT NOT NULL, summary TEXT NOT NULL,
+                    evidence TEXT NOT NULL, action TEXT NOT NULL, confidence REAL NOT NULL,
+                    status TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+                );
+                INSERT INTO findings VALUES
+                    ('old-1', 'auth', 'intrusion', 'crit', 'exposure', 's', '[\"e\"]',
+                     'r', 0.5, 'open', 't', 't');",
+            )
+            .unwrap();
+        }
+        let st = State::open(Some(&path)).unwrap();
+        let list = st.list_findings(10).unwrap();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].id, "old-1");
+        assert!(!list[0].self_target, "pre-column row reads at the default");
+        let mut flagged = sample_finding("new-1");
+        flagged.self_target = true;
+        st.insert_finding(&flagged).unwrap();
+        assert!(st.get_finding("new-1").unwrap().unwrap().self_target);
+        drop(st);
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(format!("{}-wal", path.display()));
+        let _ = std::fs::remove_file(format!("{}-shm", path.display()));
     }
 
     #[test]
