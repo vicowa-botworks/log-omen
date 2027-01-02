@@ -1,4 +1,4 @@
-# issue-6 — continue_branch:19 third dispatch: ledger re-verified again at head be72aea — nothing owed; review request held (team workers); body-registration finding stands (#22 open)
+# issue-6 — continue_branch:19 fourth dispatch: ledger re-verified at head 8519073 — nothing owed; review-request hold stands (team workers); body-registration finding stands (#22 open)
 
 ## What the unclaimed:6 tick shipped (this round, kept verbatim)
 
@@ -165,6 +165,65 @@ docs-only, no code changed.
   operator's smoke step; (4) re-review → discharged; (5) PR-body
   registration → human/supervisor, tracked as issue #22. None is work
   for this branch. The ledger's conclusion stands.
+
+## What continue_branch:19 (fourth dispatch, 2027-01-02) re-measured
+
+The dispatch re-offered this branch on the premise that this page still
+declares outstanding unit work at this head. It does not — and per the
+standing rule neither the dispatch nor the page was taken on trust: every
+carried claim was re-measured against live state before this section was
+written. All hold. No unit work remains owed at this head; this round is
+docs-only, no code changed.
+
+- **PR #19** re-read at head `8519073` (= local HEAD = `origin/issue-6`
+  after `git fetch --prune origin`): OPEN, `mergeable: MERGEABLE`,
+  `mergeStateStatus: BLOCKED`, `reviewDecision: ""`, `reviews: []`, CI
+  `test` SUCCESS at `8519073` (run 53278237448, completed
+  2027-01-02T09:26:32Z — the head has moved since the section above named
+  `be72aea`; `8519073` is that section's own docs commit, and CI re-ran
+  green on it). No approval exists to spend; nothing to answer.
+- **The reviewer hold stands**: `abox pr-review-requests` at this head —
+  users `[]`, teams `workers` — the team holds the request and no review
+  has been filed. Requesting reviewers stays the supervisor's verb; the
+  empty `reviewDecision` is not "nobody was ever asked".
+- **Threads re-read**: comments on #6 — zero; comments on #19 — exactly
+  one, the re-dispatch tick's registration note
+  (issuecomment-8303315559); comments on #22 — zero. No verdict, no
+  question, no thread left unread.
+- **The registration finding stands**: `check-close-verb.py` re-run over
+  the live body at `8519073` with `--branch issue-6` still answers
+  `REFUSED, branch issue-6 claims #6, named with nothing` (rc=1). Gap
+  issue #22 is still OPEN with zero comments. The fix remains a
+  human/supervisor body edit — a unit cannot rewrite the body (the edit
+  verb adds labels only) — so it is carried, not fixed; until it lands,
+  expect #6 to be re-offered after the merge, and the re-offered tick
+  walks the already-satisfied path (#3419), it does not re-cut code.
+- **Scope premises re-measured, all hold**: `lo-settings` exists nowhere
+  (zero `crates/` hits on origin/main; the UI file lists of origin/main
+  and origin/issue-5 are identical — app.js, lo-app.js, lo-finding-card.js,
+  lo-status-bar.js, index.html, styles.css); origin/main's `main.rs`
+  carries no `SourceAgent`/`analyze_batch` wiring; every
+  `transition_finding` caller on origin/main sits inside `mod tests`
+  (state.rs:550 opens it; the definition is at :280 and all caller hits
+  fall at :666–739); #6's body still declares "Depends on: #5 (M4
+  UI/settings) and #4 (M3 finding lifecycle)"; issues #4, #5 and #22 all
+  read OPEN.
+- **origin/main unchanged** since the section above: still `4275cc7`;
+  merge-base `eb3ef56`; the base→main diff is 7 files, all DECISIONS/NEXT
+  docs (D-0007/8/9/19/20, NEXT/checks-failing-10.md, NEXT/issue-2.md);
+  this branch's footprint is 5 files (D-0033.md, NEXT/issue-6.md,
+  alert/hook.rs, alert/mod.rs, tests/alert_routing.rs) — zero overlap,
+  consistent with the API's MERGEABLE. No conflict work is owed.
+- **The dispatch premise adjudicated**: the owed list below is unchanged
+  and carries scope adjudications, not unit work at this head — (1)
+  settings UI → #5's component per #6's own dependency line; (2) runtime
+  callers → #4/#5's seam; (3) the exit criterion's live half → the
+  operator's smoke step; (4) re-review → discharged; (5) PR-body
+  registration → human/supervisor, tracked as issue #22. None is work
+  for this branch. The ledger's conclusion stands. This is the fourth
+  consecutive measurement-refutation of the dispatch premise (all rounds
+  2027-01-02); no PR comment posted this round — the only actionable
+  finding (#22) already sits on the PR thread and on the issue.
 
 ## What is still owed (scope calls carried forward; one new item this round)
 
