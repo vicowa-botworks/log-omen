@@ -47,11 +47,9 @@ PR #10's head and nothing else: `make verify` exit 0 (fmt-check, clippy
   merge-order note ("this PR before #9") resolved the wrong way round; the
   consequence is PR #10 is nearly empty but still the carrier of the test
   fix until it lands.
-- TRUNK EXPOSURE: main (1241e84) contains the unfixed flaky test. Trunk CI
-  runs on ext4 and can fail intermittently on that one test until a PR
-  carrying 744b7d0 merges. If trunk goes red on
-  `rotation_without_a_readable_old_file_switches_cleanly`, this is why — it
-  is not a new defect.
+- TRUNK EXPOSURE — SUPERSEDED same tick, see the corrections section below:
+  main does NOT carry the unfixed test; issue-3's 7b40427 (D-0015) fixed it
+  and merged through PR #9 before this round's fix was committed.
 - The harness checker gap is still true and was re-measured this round:
   `check-decisions.py --log DECISIONS/D-0019.md` refuses the checkpoint
   ("not a commit in this repository") and the anchored citation ("not in the
@@ -75,3 +73,43 @@ PR #10's head and nothing else: `make verify` exit 0 (fmt-check, clippy
   (the `assert_ne!` on the inodes will fire loudly if it ever happens).
 - Do not reuse D-0018 (journalled claim, see above), and do not renumber any
   existing entry to close a gap.
+
+## Corrections (same tick, after the D-0020 merge — supersedes above where they differ)
+
+After `4b98bb6` was pushed, the mandatory read-after-push showed
+`mergeable: CONFLICTING`: PR #9 merged issue-3's round while this round was
+working, and issue-3 independently fixed the same flaky test — `7b40427`
+(D-0015): create the replacement under a staging name while the old inode is
+still linked, then rename into place, asserting the inode premise before the
+read. Both fixes address the same root cause this round measured (recycled
+inode → `Continue` at the old offset → `["new2"]`); issue-3 measured 0/2000
+unlink+create inode reuse on tmpfs, this round 0/200 with a scratch probe
+reproducing CI's exact output through the real `read_delta`.
+
+The merge (`a004484`, decision D-0020, checkpoint 386e8c4) resolves the
+single-file conflict to **main's blob**: the merged tree keeps issue-3's
+D-0015 test. In place of the sections above:
+
+- "What this round shipped" — the product-code fix described there (the D-0019
+  pin, `744b7d0`) is superseded on the tree; it remains in history and in the
+  D-0019 record. What PR #10 actually carries against main after the merge:
+  the D-0007..D-0009 format-conformance fix (`308a7af`), the D-0019/D-0020
+  decision records, and the hand-off pages — no product-code delta, because
+  the test fix already landed via PR #9.
+- "Constraints a stranger would break" — the pin constraint applies to the
+  superseded variant only. The invariant that survives: the rotation test's
+  fresh-inode premise must stay structural (two live files or a pinned inode)
+  and asserted with `assert_ne!` before the read; do not replace it with
+  unlink+create and hope.
+- D-0020 is taken on this branch (merge commit); the note above about a
+  resumed issue-4 tick is corrected: the ceiling is now D-0020, so a resumed
+  issue-4 tick gets D-0021.
+- Gate on the merged tree: rc=0 — 67 unit + 2 noise-benchmark + 4
+  integration tests, 0 failed (counts grew from main's side: issue-3's
+  noise-corpus benchmark).
+- The production gap both fixes leave open is unchanged: a delete+recreate
+  that recycles the inode skips the fresh file's first offset bytes silently.
+  Follow-up stands as described above (birth time or content fingerprint;
+  new dependency, escalation-only).
+- The next push carries the merge and is the head CI must judge; the
+  `4b98bb6` run never reported a rollup and is void.
