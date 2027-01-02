@@ -244,7 +244,13 @@ pub fn builtin_rules() -> crate::Result<Vec<FilterRule>> {
         FilterRule::build(
             None,
             RuleKind::Regex,
-            r"(?i)^systemd\[1\]: (Started|Stopped|Reached target) ",
+            // No `^` anchor: real syslog lines carry a `Mon dd hh:mm:ss host`
+            // header ahead of `systemd[1]:`, and the anchored form only ever
+            // matched the headerless fixture shape — it suppressed no real
+            // systemd unit noise (surfaced by the noise-corpus benchmark,
+            // D-0011). The match surface stays narrow: the literal app label
+            // plus unit-lifecycle verbs only.
+            r"(?i)systemd\[1\]: (Started|Stopped|Reached target) ",
             RuleStatus::Active,
             RuleAuthor::Builtin,
             Some("unit lifecycle chatter; state changes surface via unit failures instead"),
@@ -256,6 +262,33 @@ pub fn builtin_rules() -> crate::Result<Vec<FilterRule>> {
             RuleStatus::Active,
             RuleAuthor::Builtin,
             Some("routine cron execution lines"),
+        )?,
+        // The preauth churn of scanners and reconnects: a connection that
+        // closes or drops before authentication carries no session content.
+        // The `[preauth]` marker is what makes a close/drop line preauth, so
+        // the pattern requires it — the post-auth disconnect form
+        // (`Connection closed by <peer> port <n>`) is outside the family's
+        // declared scope and survives (D-0016). Brute-force evidence lives
+        // in "Failed password"/"Invalid user" lines, which this deliberately
+        // does not match.
+        FilterRule::build(
+            None,
+            RuleKind::Regex,
+            r"sshd\[\d+\]: (Connection (closed|reset) by|Disconnected from) .* \[preauth\]",
+            RuleStatus::Active,
+            RuleAuthor::Builtin,
+            Some("ssh preauth connect/close churn; no session content"),
+        )?,
+        // pam session open/close bookkeeping. Same reason: the interesting
+        // auth events are failures and new sessions from new users, not the
+        // open/close of sessions that already surfaced elsewhere.
+        FilterRule::build(
+            None,
+            RuleKind::Regex,
+            r"pam_unix\([^)]*\): session (opened|closed) for user ",
+            RuleStatus::Active,
+            RuleAuthor::Builtin,
+            Some("pam session open/close bookkeeping"),
         )?,
     ])
 }
@@ -404,5 +437,27 @@ mod tests {
     #[test]
     fn builtin_rules_compile() {
         assert!(builtin_rules().unwrap().len() >= 2);
+    }
+
+    #[test]
+    fn builtin_ssh_rule_requires_the_preauth_marker() {
+        // D-0016: the family's declared surface is preauth churn, and the
+        // [preauth] marker is what makes a close/drop line preauth. The
+        // post-auth disconnect form is not declared noise and must survive.
+        let mut eng = engine(builtin_rules().unwrap());
+        assert_eq!(
+            eng.evaluate(&line(
+                "sshd[1001]: Connection closed by authenticating user root 10.0.0.1 port 52301 [preauth]",
+                None
+            )),
+            Verdict::Suppressed { rule: 2 }
+        );
+        assert_eq!(
+            eng.evaluate(&line(
+                "sshd[1002]: Connection closed by 10.0.0.5 port 22",
+                None
+            )),
+            Verdict::Keep
+        );
     }
 }

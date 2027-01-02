@@ -28,8 +28,9 @@ pub enum ReadPlan {
     Continue { inode: u64, offset: u64 },
     /// The path now points at a different inode (logrotate rename+create):
     /// the tail of the old file is unreachable by path — read the new file
-    /// from its start and note the discontinuity. (M1 adds rotated-name
-    /// lookup to drain the old inode before switching.)
+    /// from its start and note the discontinuity. (`crate::source::file`
+    /// drains the old inode's unread tail under its rotated name first;
+    /// D-0008.)
     Switched { new_inode: u64 },
     /// Same inode but the file shrank below the recorded offset
     /// (copytruncate or external truncation): restart from 0.

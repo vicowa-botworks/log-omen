@@ -70,7 +70,7 @@ CREATE TABLE IF NOT EXISTS kv (
 );
 "#;
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Checkpoint {
     pub source: String,
     pub inode: u64,

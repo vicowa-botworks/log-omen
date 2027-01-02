@@ -9,6 +9,7 @@ use std::sync::Arc;
 use clap::{Parser, Subcommand};
 
 use log_omen::config::{self, Config};
+use log_omen::scheduler;
 use log_omen::state::State;
 
 #[derive(Parser)]
@@ -160,19 +161,34 @@ fn tokio_runtime(explicit: &Option<PathBuf>) -> i32 {
             }
         };
 
+        // M1 runtime: one source task per configured source, plus one
+        // shutdown broadcast for the whole process — the signal watcher,
+        // the source tasks' final flush, and the web server's graceful
+        // drain all hang off it (D-0007).
+        let (tx, _rx) = tokio::sync::broadcast::channel::<()>(8);
+        let handles = scheduler::spawn_all(&cfg, state.clone(), &tx);
+        scheduler::spawn_shutdown_watch(tx.clone());
+
         tracing::info!(
             version = log_omen::VERSION,
             sources = cfg.source.len(),
             providers = cfg.llm.provider.len(),
+            poll_interval_secs = cfg.runtime.poll_interval_secs,
             "log-omen starting"
         );
         if cfg.source.is_empty() {
-            tracing::warn!(
-                "no sources configured; add them via the UI or config (M1 wires the tail loop)"
-            );
+            tracing::warn!("no sources configured; add them via the UI or config");
         }
 
-        if let Err(e) = log_omen::web::serve(cfg, state).await {
+        let rx = tx.subscribe();
+        let result = log_omen::web::serve(cfg, state, rx).await;
+        // Whatever ended the server, let every source task run its final
+        // flush poll and exit before the process goes.
+        let _ = tx.send(());
+        for h in handles {
+            let _ = h.await;
+        }
+        if let Err(e) = result {
             tracing::error!("web server: {e}");
             return 1;
         }
