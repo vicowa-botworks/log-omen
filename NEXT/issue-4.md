@@ -57,6 +57,57 @@ keeps the conflict-round record with its now-landed items corrected.
   `agent::` bytes/4) — noted at D-0032's reconciliation, not this tick's
   scope.
 
+## Re-verification (2027-01-02, unit `continue_branch:23`)
+
+This tick's dispatch premise — that this page still declares outstanding
+unit work at the current head — did not survive measurement. Per the
+standing rule neither the dispatch nor the page is authoritative, so every
+carried claim was re-measured against live state before this edit. Verdict:
+no unit work is outstanding on this branch; every owed-list item above is a
+recorded deferral owned by another unit, another ticket, or the operator,
+and each still measures as owed:
+
+- Branch state: HEAD `7565abf` = `origin/issue-4` (fetched with
+  `git fetch --prune origin` this tick); `origin/main` = `4275cc7`,
+  merge-base `4275cc7`, 5 ahead / 0 behind — no sync commit is owed; merge
+  order stays the supervisor's.
+- Runtime wiring: the detection loop this ticket owns is wired on this
+  branch — `spawn_all` resolves the real detector per source via
+  `Config::provider_for` (`scheduler.rs:236` "let mut detector: Box<dyn
+  Detector> = match config.provider_for(&source) {"), falling back to
+  `StubDetector` behind a loud warn for a source without a provider. The
+  exit criterion (fixture anomaly -> categorized Finding, full evidence
+  chain) is covered by `tests/detection_loop.rs`, which the gate runs.
+- `estimate_tokens` — the owed item's "two copies" premise does not hold at
+  this head: this branch carries exactly ONE, `agent.rs:73` "pub fn
+  estimate_tokens(text: &str) -> usize {" (bytes/4 via `len().div_ceil(4)`).
+  The `llm::` chars/4 copy the item names lives only on branch `issue-8`
+  (commits `7911429` / `97c4591`); `git merge-base --is-ancestor 7911429
+  HEAD` is false here and this branch's `llm/` has no token estimation.
+  There is nothing to consolidate on this branch; the reconciliation is a
+  cross-branch concern for when both land on main, not issue-4 unit work.
+- Lifecycle transitions: `transition_finding` (`state.rs:280` "pub fn
+  transition_finding(") still has no runtime caller — only `state.rs` unit
+  tests. The mechanism (`FindingHook` + `AlertProducer`, D-0040) is
+  delivered, and D-0040 explicitly assigns the runtime call site to M4
+  ("with M4 passing it to `transition_finding`"). #5 (M4) and #6 (M5) both
+  still OPEN from the API. Not issue-4 work.
+- #16 (tailer flake) and #12 (inode-reuse skip) both still OPEN from the
+  API — separate tailer tickets, not the detection loop. The ledger's
+  "whoever takes #16 reads #12 first" note stands.
+- PR #23 read back from the API before this edit: OPEN, head `7565abf`, CI
+  `test` SUCCESS on the head (completed 2027-01-02T10:02:30Z — superseding
+  the "IN_PROGRESS at 7f9718e" note above), `reviews: []`, `reviewDecision`
+  empty, `mergeStateStatus: BLOCKED`, `mergeable: MERGEABLE`. The
+  review-request read shows team `workers` holding and no users — the empty
+  `reviewDecision` is the team-hold shape, not "nobody asked". The reviewer
+  ask and the merge stay the supervisor's path.
+- Issue #4's comment thread and PR #23's comment thread are both empty
+  (read this tick): no new human verdict or directive since the ledger.
+- This tick adds this page section and one PR comment; no code changed, no
+  decision allocated — re-verifying recorded deferrals against live state
+  is not a new judgement call (issue-8 tick-4/5/6 set the precedent).
+
 ## Constraints a stranger would break
 
 - The dedup-rollback invariant: any new failure path between the
