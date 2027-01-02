@@ -14,8 +14,8 @@
   #3414, caught by measurement, not by eye. Merge commit 84b6363,
   checkpoint ea5532a.
 - `make verify` exit 0 on the merged tree: fmt-check, clippy -D warnings,
-  109 tests green (102 lib + 7 integration across the suites), zero
-  failures.
+  109 tests green (102 lib + 7 integration across the three test files),
+  zero failures.
 - No drop verdict existed to execute: PR #17's reviews array and comment
   thread were both empty at dispatch (read back via `gh pr view --json
   reviews` and `abox issue-comments`), title and body carry no drop
