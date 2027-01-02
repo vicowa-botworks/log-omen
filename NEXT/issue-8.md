@@ -235,6 +235,60 @@ before this edit. Verdict: the tick-4 verdict holds, at the moved head.
   no decision was allocated — re-verifying recorded deferrals against live
   state is not a new judgement call (tick-4 set the same precedent).
 
+## Tick-6 re-verification (2027-01-02, unit `continue_branch:18`)
+
+This tick's dispatch premise — that this page still declares outstanding
+unit work at the current head — contradicted the page's own tick-4 and
+tick-5 verdicts. Per the standing rule neither side is authoritative, so
+every carried claim was re-measured against live state before this edit.
+Verdict: the tick-5 verdict holds at head `089aa7b` — no unit work is
+outstanding on this branch, and every owed-list item above remains a
+deliberate deferral owned by another unit or by the operator, each still
+measuring as owed:
+
+- Nothing moved since tick-5: HEAD `089aa7b` = `origin/issue-8` (fetched
+  with `git fetch --prune origin` this tick); `origin/main` still
+  `4275cc7`, merge-base still `eb3ef56`, and the API reports
+  `mergeable=MERGEABLE` — no sync commit is owed; merge order stays the
+  supervisor's.
+- Runtime wiring: `StubDetector` is still the runtime detector
+  (`scheduler.rs:53` "pub trait Detector: Send {", `scheduler.rs:60`
+  "pub struct StubDetector {", instantiated at :199), and `SourceAgent` /
+  `analyze_batch` have zero references outside `agent.rs` — measured on
+  this branch AND on `origin/main` (`git grep` over the remote ref), so no
+  landed unit has wired the runtime yet. The outage buffer, the
+  `estimate_tokens` consolidation and the batcher/boundary reconciliation
+  stay owed to the unit that wires the runtime; "do not build unused"
+  stands.
+- Both `estimate_tokens` copies still present: `agent.rs:65`
+  "pub fn estimate_tokens(text: &str) -> usize {" and
+  `llm/mod.rs:116` "pub fn estimate_tokens(text: &str) -> u64 {".
+- The batcher single-line exception still at `agent.rs:73` "A single line
+  over budget alone still forms its own batch"; D-0031's boundary is still
+  the last gate, so the policy tension is recorded, not live.
+- D-0013's agent-side redaction pass still at `agent.rs:147`
+  "if self.provider.redact.unwrap_or(true) {" — still redundant with the
+  client boundary, still left to a dedicated unit, not required for any PR
+  to land.
+- Issue #20 still OPEN from the API (`closedAt: null`) — separate UI-only
+  work with its own ticket. Issue #8's comment thread is empty (read this
+  tick): no new human verdict or directive since the tick-1 body.
+- The exit criterion (clean-VM install) remains an operator action; this
+  box cannot boot the unit (no root, no systemd session — the harness's own
+  permission table refuses `systemctl` probes), so nothing here narrows the
+  constraint further.
+- PR #18 read back from the API before push: OPEN, head `089aa7b`, CI
+  `test` SUCCESS on the head (run 53277524744, completed
+  2027-01-02T09:19:51Z), `reviews: []`, `reviewDecision` empty,
+  `mergeStateStatus: BLOCKED`. The review-request read shows the `workers`
+  team holding the request and no users — an empty `reviewDecision` is not
+  "nobody was ever asked"; the hold is real and recorded here so the next
+  tick does not re-derive it. The reviewer ask stays the supervisor's path.
+- This tick adds this page section and one PR comment; no code changed, no
+  decision allocated — re-verifying recorded deferrals against live state
+  is not a new judgement call (tick-4 set the precedent, tick-5 repeated
+  it).
+
 ## Constraints a stranger would break
 
 - Do not move the redaction pass back to callers or to `agent.rs` only: the
