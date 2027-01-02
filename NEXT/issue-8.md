@@ -2,8 +2,11 @@
 
 M7 hardening. Tick 1 (2027-01-02, unit `unclaimed:8`) shipped the egress
 redaction boundary; tick 2 (2027-01-02, unit `continue_branch:18`) shipped
-the token-budget enforcement and the PR #11 collision resolution. All on
-branch `issue-8`, PR #18.
+the token-budget enforcement and the PR #11 collision resolution; tick 3
+(2027-01-02, same unit continued) shipped scope items 3–6: the self-target
+rule, the systemd unit, the install script, and the README pass. All on
+branch `issue-8`, PR #18. **Issue #8 scope items 1–6 now all carry landed
+code on this branch.**
 
 ## What this branch shipped
 
@@ -37,35 +40,70 @@ branch `issue-8`, PR #18.
   elements, no shell string anywhere; `main.rs`'s `process::exit` is an exit
   code, not a spawn. The existing `argv_is_built_as_fixed_array` test pins
   it. Evidence lives in D-0031's Why and PR #18's tick-2 comment.
+- D-0035 (tick 3) — the self-target rule, scope item 3. A finding whose
+  summary, recommended action or evidence references log-omen's own
+  footprint (`SELF_FOOTPRINT` in `detect.rs`: state/config dirs, unit,
+  binary, process tag) is flagged, never auto-acted. The marker rides the
+  `Finding` row end to end: computed in `into_finding`, stored (schema
+  column + migration, tested against a legacy database), surfaced by the
+  alert router (marker line in the alert text) and the UI (badge on
+  `lo-finding-card`). Matching is substring, case-sensitive — an honest
+  limit recorded in D-0035: prose paraphrases match nothing, raw evidence
+  lines carry the process tag or a footprint path and are caught.
+- D-0036 (tick 3) — the systemd SYSTEM unit, scope item 4:
+  `packaging/systemd/log-omen.service`. Dedicated `log-omen` user,
+  `SupplementaryGroups=systemd-journal adm`, empty `CapabilityBoundingSet`,
+  `ProtectSystem=strict` with `ReadWritePaths=/var/lib/log-omen` the one
+  writable path, `StateDirectory`/`ConfigurationDirectory`,
+  `Restart=on-failure`, `NoNewPrivileges`, `PrivateTmp`. The binary's
+  default config path is the user's home, so `ExecStart` passes
+  `--config /etc/log-omen/config.toml` explicitly. Hardening beyond the
+  ticket is deliberately absent (D-0036's Why): this box cannot boot the
+  unit, and an unverifiable directive that breaks egress or a legitimate
+  file source is worse than none.
+- D-0037 (tick 3) — the install script, scope item 5: `install.sh`.
+  Verify-then-start contract: binary resolution (`--binary` hatch, else
+  cargo release, else refusal — no downloads), user + group grants, state
+  and config dirs, starter config 0600 only when none exists, binary +
+  unit install, then `check-config` as the service user, enable, start,
+  `is-active` confirmation. A failed start is a failed install (journal
+  excerpt printed, exit nonzero). The firewall note prints at the end; no
+  firewall rule is touched. Measured here: shellcheck clean; arg/root-guard
+  paths exercised; the starter template passes the real `check-config`
+  (loopback + journald + state path parse; 0600 warning-free).
+- D-0038 (tick 3) — the README pass, scope item 6, written against
+  measurement. Five false claims corrected: the test-send UI button (no UI
+  caller of `/api/alerts/test` exists — endpoint documented, button filed
+  as **issue #20**, the broker's `issue-create` verb's first unit-tick
+  use), providers-in-the-web-UI (config-file-driven; PR #14 owes the
+  round-trip), learned-rule promotion (no `learn.rs` in tree or on main —
+  repositioned as the designed next step), write-only-key API (no provider
+  API on this branch), "editable from the web UI" (no write surface at
+  all). Stale "M0 — scaffold" status replaced with the PLAN.md §4 pointer.
+  The five operator sections item 6 names are written: first-run source
+  discovery, UI tour (status bar, heartbeat-refreshed findings, finding
+  cards + self-target badge), alert trust via the test-send endpoint
+  (200/503/502 contract), dev mode against `tests/fixtures/syslog.sample`,
+  install. The tour states the measured runtime honestly: `StubDetector`
+  receives the batches — no provider call, no findings at runtime until the
+  wiring unit lands.
 
 ## What is still owed
 
-- Issue #8 scope items 3–6, none started: the self-target rule (findings
-  implicating log-omen's own files flagged, not auto-acted — needs a
-  `Finding` marker through `into_finding`, the store schema and the web
-  surface), the systemd SYSTEM unit (PLAN.md §6: dedicated user, groups
-  `systemd-journal` + `adm`, empty `CapabilityBoundingSet`,
-  `ProtectSystem=strict`, write only to `/var/lib/log-omen`), the install
-  script (user, dirs, unit, firewall note for the web bind), the README
-  front-door pass (install, first-run source discovery, UI tour, alert
-  trust via test-send, dev mode). The exit criterion (clean VM install) is
-  far from met; PR #18 is `Refs #8`, partial.
+- **The exit criterion is an operator action, not a code action**: "install
+  on a clean VM works from the script" needs a clean VM. This box cannot
+  boot the unit (no root, no systemd session), so the unit and the script's
+  systemd steps rest on their recorded limits; the script's own
+  check-config step is the first measurement a clean box gets. The week-long
+  monitored run is the observation window after merge.
+- Issue #20 — the UI test-send button (filed with evidence; UI-only work,
+  the endpoint contract is fixed and wire-proven).
 - Scope item 2's outage buffer now has a concrete home but no call site:
   the M3 slice (PR #11, merged `eb3ef56`) landed `SourceAgent::analyze_batch`
   — the provider call the buffer was owed around — but `main.rs` does not
-  wire the agent into the runtime loop yet. Buffer it when the runtime wires
-  the agent; do not build it unused.
-- Collision with PR #11 (M3 slice, D-0013) — RESOLVED by D-0032 (merge
-  `62b6de3`). Both branches had independently added a `redact: Option<bool>`
-  field to `ProviderConfig`; this branch was the second merger, so the
-  resolution shipped here. Both redaction paths survive as two layers (the
-  ledger's "harmless double pass" — `redact_secrets` is idempotent on its
-  own output): their M3 `agent.rs` slice taken whole, this branch's D-0029
-  field doc and D-0031 default constant win the `config.rs` hunks, their
-  `redact == None` assertion merges in. The client boundary stays the
-  authoritative last gate. D-0013's agent-side pass is now redundant with
-  the boundary; removing it means editing issue-4's code and tests — leave
-  to a dedicated unit, not required for any PR to land.
+  wire the agent into the runtime loop yet (the runtime still runs
+  `StubDetector`). Buffer it when the runtime wires the agent; do not build
+  it unused.
 - Two `estimate_tokens` now exist: `llm::estimate_tokens` (D-0031,
   chars/4) and `agent::estimate_tokens` (M3 slice, bytes/4). Same idea,
   near-identical, both crude by design (D-0003 dependency discipline).
@@ -81,6 +119,17 @@ branch `issue-8`, PR #18.
   hard cap, or the batcher drops oversized lines with a finding) is a
   decision for the unit that wires the runtime; until then the boundary's
   refusal is the measured behaviour.
+- Collision with PR #11 (M3 slice, D-0013) — RESOLVED by D-0032 (merge
+  `62b6de3`). Both branches had independently added a `redact: Option<bool>`
+  field to `ProviderConfig`; this branch was the second merger, so the
+  resolution shipped here. Both redaction paths survive as two layers (the
+  ledger's "harmless double pass" — `redact_secrets` is idempotent on its
+  own output): their M3 `agent.rs` slice taken whole, this branch's D-0029
+  field doc and D-0031 default constant win the `config.rs` hunks, their
+  `redact == None` assertion merges in. The client boundary stays the
+  authoritative last gate. D-0013's agent-side pass is now redundant with
+  the boundary; removing it means editing issue-4's code and tests — leave
+  to a dedicated unit, not required for any PR to land.
 
 ## Constraints a stranger would break
 
@@ -101,3 +150,18 @@ branch `issue-8`, PR #18.
 - The journalctl spawn stays argv-array: a fixed binary, values as single
   elements, no shell string. If a future source shells out, it inherits the
   same rule (PLAN.md §3).
+- The unit's hardening set is the ticket's (D-0036): do not add call
+  filters, address-family restrictions or `ProtectHome` from this repository
+  — none is verifiable here, and a wrong one breaks egress or an
+  operator-chosen source. Do not drop `ReadWritePaths`: `ProtectSystem=strict`
+  without it leaves the state dir unwritable on semantics this repo cannot
+  measure.
+- `install.sh` keeps its verify-then-start contract (D-0037): never exit 0
+  over a monitor that is not verified running, and never touch an existing
+  config. The starter config's `[state] path` must stay pointed at
+  `/var/lib/log-omen` — the unit's `ProtectSystem=strict` makes every other
+  path read-only, and the binary's default state path resolves under the
+  service user's home.
+- The README's claims are measured claims (D-0038): before adding a feature
+  sentence, grep the tree for the mechanism. The five false claims this pass
+  removed each survived a review cycle by being plausible.
