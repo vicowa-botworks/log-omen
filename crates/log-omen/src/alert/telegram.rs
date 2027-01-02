@@ -4,10 +4,18 @@
 
 use crate::alert::AlertSink;
 
+/// The probe text `send_test` delivers — the UI's test-send button proves
+/// the wiring with this exact message (issue #6, PLAN.md §2.8).
+pub const TEST_ALERT_TEXT: &str =
+    "log-omen test alert — if you can read this, Telegram is wired up";
+
+const DEFAULT_API_BASE: &str = "https://api.telegram.org";
+
 pub struct TelegramSink {
     http: reqwest::Client,
     bot_token: String,
     chat_id: String,
+    api_base: String,
 }
 
 /// Manual Debug: the token renders masked, always (D-0005).
@@ -22,6 +30,14 @@ impl std::fmt::Debug for TelegramSink {
 
 impl TelegramSink {
     pub fn new(bot_token: String, chat_id: String) -> Self {
+        Self::with_api_base(bot_token, chat_id, DEFAULT_API_BASE.into())
+    }
+
+    /// Sink against a non-default Bot API base. Production always builds
+    /// with [`TelegramSink::new`]; the override exists so the test-send
+    /// endpoint can be proven end to end against a mock Telegram API
+    /// (and for self-hosted Bot API servers).
+    pub fn with_api_base(bot_token: String, chat_id: String, api_base: String) -> Self {
         Self {
             http: reqwest::Client::builder()
                 .timeout(std::time::Duration::from_secs(15))
@@ -29,18 +45,19 @@ impl TelegramSink {
                 .expect("client build"),
             bot_token,
             chat_id,
+            api_base,
         }
     }
 
     /// The Bot API URL. Built from the token; kept private so the token
     /// cannot be printed by accident.
     fn api_url(&self) -> String {
-        format!("https://api.telegram.org/bot{}/sendMessage", self.bot_token)
+        format!("{}/bot{}/sendMessage", self.api_base, self.bot_token)
     }
-}
 
-impl AlertSink for TelegramSink {
-    async fn send(&self, text: &str) -> crate::Result<()> {
+    /// Deliver one message through the Bot API. Errors never carry the
+    /// token (D-0005).
+    async fn post(&self, text: &str) -> crate::Result<()> {
         let body = serde_json::json!({
             "chat_id": self.chat_id,
             "text": text,
@@ -64,6 +81,18 @@ impl AlertSink for TelegramSink {
             )));
         }
         Ok(())
+    }
+
+    /// Test-send (PLAN.md §2.8): the same wire path an alert takes, with
+    /// the probe's own text. Driven by `POST /api/alerts/test`.
+    pub async fn send_test(&self) -> crate::Result<()> {
+        self.post(TEST_ALERT_TEXT).await
+    }
+}
+
+impl AlertSink for TelegramSink {
+    async fn send(&self, text: &str) -> crate::Result<()> {
+        self.post(text).await
     }
 }
 
