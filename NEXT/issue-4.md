@@ -233,6 +233,24 @@ Still owed after this section, unchanged from the re-verification above:
   site, and the `estimate_tokens` consolidation remain the recorded
   deferrals they are; none is issue-4 unit work.
 
+## Correction (2027-01-02, same unit `checks_failing:23`, after the re-run)
+
+- The re-run on head `275382e` (run `53297522867`) concluded **SUCCESS**
+  at 12:30:08Z — 31 seconds end to end. That measurement refutes one
+  sub-clause of the section above: a 35-second run is NOT "too short to
+  have reached the tests" — a full warm-cache run (fmt + clippy + the
+  whole suite) completes in ~31 s, so the failed run could have reached
+  any step. Corrected record: the failure did not reproduce on the
+  re-run, and with the logs unreadable through the broker (defect above)
+  the failing step stays unidentified; the diff-based reasoning still
+  rules out a code-caused failure — docs-only diff from the green head
+  `a40cd26`, identical code green 30 minutes earlier, local `make verify`
+  green on the failing head itself (106 passed / 0 failed).
+- CI `test` is SUCCESS on head `275382e` (run `53297522867`). The
+  checks-failing dispatch is resolved by the re-trigger (D-0041); the PR
+  remains BLOCKED on the review hold only (team `workers`, `reviews: []`
+  after the push — none was filed to spend).
+
 ## Constraints a stranger would break
 
 - The dedup-rollback invariant: any new failure path between the
