@@ -641,7 +641,8 @@ mod tests {
         // 12-column findings table with one row. State::open must add the
         // column, read the old row back at the default, and take new rows
         // carrying the flag (issue #8 scope item 3).
-        let path = std::env::temp_dir().join(format!("log-omen-migrate-{}.db", uuid::Uuid::new_v4()));
+        let path =
+            std::env::temp_dir().join(format!("log-omen-migrate-{}.db", uuid::Uuid::new_v4()));
         {
             let conn = rusqlite::Connection::open(&path).unwrap();
             conn.execute_batch(

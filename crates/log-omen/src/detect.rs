@@ -89,7 +89,10 @@ pub fn into_finding(source: &str, verdict: Verdict) -> Finding {
     // block, so the fields below move freely).
     let self_target = {
         let evidence_refs: Vec<&str> = verdict.evidence.iter().map(|s| s.as_str()).collect();
-        let mut haystacks = vec![verdict.summary.as_str(), verdict.recommended_action.as_str()];
+        let mut haystacks = vec![
+            verdict.summary.as_str(),
+            verdict.recommended_action.as_str(),
+        ];
         haystacks.extend(evidence_refs);
         implies_self_target(&haystacks)
     };
@@ -252,7 +255,10 @@ mod tests {
         assert!(msg.contains("crit"));
         assert!(msg.contains("downtime"));
         assert!(msg.contains("80%"));
-        assert!(!msg.contains("self-target"), "ordinary finding carries no marker: {msg}");
+        assert!(
+            !msg.contains("self-target"),
+            "ordinary finding carries no marker: {msg}"
+        );
     }
 
     fn verdict_with(summary: &str, evidence: &[&str], action: &str) -> Verdict {
@@ -312,10 +318,16 @@ mod tests {
         );
         assert!(f.self_target);
         let msg = format_alert(&f);
-        assert!(msg.contains("self-target"), "marker missing from alert: {msg}");
+        assert!(
+            msg.contains("self-target"),
+            "marker missing from alert: {msg}"
+        );
         assert!(msg.contains("flagged, not auto-acted"));
 
-        let plain = into_finding("auth", verdict_with("ssh brute force", &["Failed password"], "fail2ban"));
+        let plain = into_finding(
+            "auth",
+            verdict_with("ssh brute force", &["Failed password"], "fail2ban"),
+        );
         assert!(!plain.self_target);
         assert!(!format_alert(&plain).contains("self-target"));
     }
