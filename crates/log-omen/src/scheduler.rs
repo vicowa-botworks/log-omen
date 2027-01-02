@@ -23,7 +23,7 @@ use std::time::Duration;
 use tokio::sync::broadcast;
 use tokio::task::JoinHandle;
 
-use crate::agent::{self, AgentDetector, SourceAgent};
+use crate::agent::{self, AgentDetector, AlertProducer, SourceAgent};
 use crate::config::{Config, FilterConfig, SourceConfig, SourceKind};
 use crate::filter::{self, FilterEngine};
 use crate::llm::openai::OpenAiClient;
@@ -250,6 +250,11 @@ pub fn spawn_all(
                         agent,
                         state.clone(),
                         agent::budget_for(provider),
+                        AlertProducer::new(
+                            state.clone(),
+                            config.telegram_sink().map(Arc::new),
+                            config.telegram.min_severity,
+                        ),
                     ))
                 }
                 None => {

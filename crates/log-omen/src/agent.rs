@@ -14,12 +14,13 @@
 
 use std::sync::Arc;
 
+use crate::alert::telegram::TelegramSink;
 use crate::config::{ProviderConfig, SourceConfig};
 use crate::detect::Verdict;
 use crate::filter::FilterEngine;
 use crate::llm::openai::OpenAiClient;
-use crate::model::LogLine;
-use crate::state::State;
+use crate::model::{Finding, FindingStatus, LogLine, Severity};
+use crate::state::{FindingHook, State};
 
 /// What an agent sends the model: a batch of surviving lines plus the
 /// source's standing context.
@@ -109,7 +110,9 @@ pub const DEFAULT_MAX_BATCH_TOKENS: u32 = 4096;
 /// The budget one batch of this provider's calls may estimate to: the
 /// provider's own `max_batch_tokens`, or the documented default when unset.
 pub fn budget_for(provider: &ProviderConfig) -> u32 {
-    provider.max_batch_tokens.unwrap_or(DEFAULT_MAX_BATCH_TOKENS)
+    provider
+        .max_batch_tokens
+        .unwrap_or(DEFAULT_MAX_BATCH_TOKENS)
 }
 
 pub struct SourceAgent {
@@ -202,8 +205,17 @@ impl SourceAgent {
 /// unhandled range. A provider outage resolves `Err`: the checkpoint stays
 /// untouched and the source's own unread delta is the buffer (PLAN.md
 /// §2.5's "degrades to buffer"), re-probed once per poll cycle — a probe
-/// per cadence, never a storm. The outage episode is tracked so whatever
-/// fires on its onset fires once (D-0040).
+/// per cadence, never a storm. The episode also carries PLAN.md's "alert
+/// once": the first failed call of an episode fires the alert, a failed
+/// send stays pending and is attempted again next cycle, and a delivered
+/// one is never re-sent for the same episode (D-0040).
+///
+/// An anomaly finding is routed at birth (D-0040): the producer hook
+/// drives PLAN.md §2.8's routing rule and the durable per-finding claim,
+/// so one incident is one message. Delivery failure is logged and left to
+/// the next lifecycle event — never propagated: failing the poll would
+/// turn one undelivered alert into a re-analysis loop that grows a
+/// duplicate finding per cycle.
 ///
 /// Known replay cost, accepted: a failure after some batches persisted
 /// replays those batches on the next cycle, duplicating their findings —
@@ -212,18 +224,25 @@ pub struct AgentDetector {
     agent: SourceAgent,
     state: Arc<State>,
     budget: u32,
+    alerts: AlertProducer,
     /// True between the first failed provider call of an outage and the
     /// first successful one after it.
     in_outage: bool,
+    /// False while an outage episode is open and its alert has not yet been
+    /// delivered: a failed send stays pending and the next cycle attempts
+    /// it again — one attempt per cadence, never a storm.
+    outage_alerted: bool,
 }
 
 impl AgentDetector {
-    pub fn new(agent: SourceAgent, state: Arc<State>, budget: u32) -> Self {
+    pub fn new(agent: SourceAgent, state: Arc<State>, budget: u32, alerts: AlertProducer) -> Self {
         Self {
             agent,
             state,
             budget,
+            alerts,
             in_outage: false,
+            outage_alerted: false,
         }
     }
 
@@ -235,11 +254,7 @@ impl AgentDetector {
 }
 
 impl crate::scheduler::Detector for AgentDetector {
-    fn observe(
-        &mut self,
-        source: &str,
-        lines: &[LogLine],
-    ) -> crate::scheduler::DetectorFuture<'_> {
+    fn observe(&mut self, source: &str, lines: &[LogLine]) -> crate::scheduler::DetectorFuture<'_> {
         // Own the batch up front: the trait's elided lifetime ties the
         // returned future to the detector alone, so nothing the caller
         // owns may be captured by reference.
@@ -258,17 +273,27 @@ impl crate::scheduler::Detector for AgentDetector {
                 match self.agent.analyze_batch(&analysis).await {
                     Ok(AnalysisOutcome::Verdict(verdict)) => {
                         self.in_outage = false;
+                        self.outage_alerted = false;
                         if verdict.is_anomaly {
                             let finding = crate::detect::into_finding(&source, verdict);
                             self.state.insert_finding(&finding)?;
                             tracing::info!(
-                                source,
+                                source = %source,
                                 finding_id = %finding.id,
                                 severity = %finding.severity,
                                 "anomaly detected; finding persisted"
                             );
+                            // The producer side of PLAN.md §2.8: the
+                            // finding's birth drives routing — the rule and
+                            // the durable claim decide, one incident one
+                            // message. A delivery failure is logged by the
+                            // producer, never propagated: failing the poll
+                            // would turn one undelivered alert into a
+                            // re-analysis loop that grows a duplicate
+                            // finding per cycle (D-0040).
+                            self.alerts.route_birth(&finding).await;
                         } else {
-                            tracing::debug!(source, lines = raws.len(), "batch analyzed: clean");
+                            tracing::debug!(source = %source, lines = raws.len(), "batch analyzed: clean");
                         }
                     }
                     Ok(AnalysisOutcome::Malformed { replies }) => {
@@ -277,22 +302,37 @@ impl crate::scheduler::Detector for AgentDetector {
                         // the cycle is durably handled and may checkpoint.
                         self.state.insert_quarantine(&source, &raws, &replies)?;
                         tracing::warn!(
-                            source,
+                            source = %source,
                             "malformed answer survived the retry; batch quarantined for review"
                         );
                     }
                     Err(e) => {
                         if self.in_outage {
                             tracing::warn!(
-                                source,
+                                source = %source,
                                 "provider still unreachable; the range stays buffered"
                             );
                         } else {
                             self.in_outage = true;
+                            self.outage_alerted = false;
                             tracing::error!(
-                                source,
+                                source = %source,
                                 "provider outage: holding the checkpoint — the source's unread delta is the buffer"
                             );
+                        }
+                        // PLAN.md §2.5's "buffer + alert once", never a
+                        // retry storm: the episode's alert is attempted once
+                        // per cycle until it lands (a failed send stays
+                        // pending), and a delivered one is never re-sent for
+                        // the same episode (D-0040).
+                        if !self.outage_alerted {
+                            let text = format!(
+                                "log-omen: provider `{}` unreachable for source `{source}` — {e}. The checkpoint is held; the range will be analyzed when the provider answers. (one alert per outage episode)",
+                                self.agent.provider.name
+                            );
+                            if self.alerts.deliver(&text).await {
+                                self.outage_alerted = true;
+                            }
                         }
                         return Err(e);
                     }
@@ -300,6 +340,106 @@ impl crate::scheduler::Detector for AgentDetector {
             }
             Ok(())
         })
+    }
+}
+
+/// The detection loop's producer side of alert routing (PLAN.md §2.8,
+/// D-0040): the finding's birth and every lifecycle transition drive
+/// [`crate::alert::route`], which applies the routing rule and the durable
+/// per-finding claim — one incident is one message however many events
+/// reach it. `alert/router.rs` states the mechanism; this is the hook that
+/// drives it, which PR #15 (issue #6) explicitly deferred to the detection
+/// loop.
+///
+/// Two entry points, one mechanism:
+/// - the birth of a finding, awaited inline by [`AgentDetector`] right
+///   after the insert;
+/// - [`FindingHook::on_transition`], the store's post-transition fire
+///   (D-0017). The hook is synchronous and routing is async, so the hook
+///   spawns the routing on the current runtime; with no runtime to spawn
+///   on it logs and drops — a transition outside tokio cannot be routed,
+///   and the hook must not panic. No runtime call site exists yet: the
+///   lifecycle's transition driver is M4's UI (D-0040), which passes this
+///   hook to `transition_finding` and gets the wiring for free.
+///
+/// A failed delivery is logged, never propagated: [`route`] released the
+/// claim, so the next lifecycle event retries — and failing the poll would
+/// turn one undelivered alert into a re-analysis loop that grows a
+/// duplicate finding per cycle.
+pub struct AlertProducer {
+    state: Arc<State>,
+    sink: Option<Arc<TelegramSink>>,
+    min_severity: Severity,
+}
+
+impl AlertProducer {
+    pub fn new(state: Arc<State>, sink: Option<Arc<TelegramSink>>, min_severity: Severity) -> Self {
+        Self {
+            state,
+            sink,
+            min_severity,
+        }
+    }
+
+    /// Route one finding's birth through the routing rule and the sink.
+    /// Delivery failure is logged, not returned (see the type doc).
+    pub async fn route_birth(&self, finding: &Finding) {
+        let Some(sink) = &self.sink else {
+            return; // no sink configured: findings stay in the UI
+        };
+        match crate::alert::route(&self.state, sink.as_ref(), finding, self.min_severity).await {
+            Ok(crate::alert::Routed::NotRoutable) => {
+                tracing::debug!(finding_id = %finding.id, "finding below the routing threshold; stays in the UI");
+            }
+            Ok(_) => {} // Sent and Cooldown are already traced by `route`
+            Err(e) => {
+                tracing::warn!(finding_id = %finding.id, "alert delivery failed; the claim is released and the next lifecycle event retries: {e}");
+            }
+        }
+    }
+
+    /// Deliver one plain-text alert (an outage episode's "alert once").
+    /// `true` when there is nothing more to deliver: a sink delivered it,
+    /// or no sink is configured and the episode is log-only. `false` means
+    /// the send failed and the caller should attempt again next cycle.
+    pub async fn deliver(&self, text: &str) -> bool {
+        let Some(sink) = &self.sink else {
+            return true;
+        };
+        match crate::alert::dispatch(sink.as_ref(), text).await {
+            Ok(()) => true,
+            Err(e) => {
+                tracing::warn!("outage alert delivery failed; next cycle retries: {e}");
+                false
+            }
+        }
+    }
+}
+
+impl FindingHook for AlertProducer {
+    fn on_transition(&self, finding: &Finding, from: FindingStatus) {
+        let Some(sink) = self.sink.clone() else {
+            return; // no sink configured: transitions stay in the UI
+        };
+        let state = self.state.clone();
+        let min_severity = self.min_severity;
+        let finding = finding.clone();
+        match tokio::runtime::Handle::try_current() {
+            Ok(handle) => {
+                handle.spawn(async move {
+                    match crate::alert::route(&state, sink.as_ref(), &finding, min_severity).await
+                    {
+                        Ok(_) => {} // Sent and Cooldown are already traced by `route`
+                        Err(e) => tracing::warn!(finding_id = %finding.id, "transition alert delivery failed; the claim is released and the next lifecycle event retries: {e}"),
+                    }
+                });
+            }
+            Err(_) => tracing::warn!(
+                finding_id = %finding.id,
+                from = %from,
+                "transition alert dropped: no tokio runtime to route on"
+            ),
+        }
     }
 }
 
@@ -322,6 +462,7 @@ pub struct AgentHandle {
 mod tests {
     use super::*;
     use crate::config::SourceKind;
+    use crate::model::{Category, Impact};
 
     fn test_engine() -> FilterEngine {
         FilterEngine::new(
@@ -476,5 +617,125 @@ mod tests {
         let retry_system = format!("{SYSTEM_PROMPT}\n\n{RETRY_NOTE}");
         assert!(retry_system.starts_with(SYSTEM_PROMPT));
         assert!(retry_system.ends_with(RETRY_NOTE));
+    }
+
+    fn test_finding(severity: Severity, impact: Impact) -> Finding {
+        Finding {
+            id: uuid::Uuid::new_v4().to_string(),
+            source: "kern".into(),
+            category: Category::Hardware,
+            severity,
+            impact,
+            summary: "OOM killer terminated postgres (pid 9246)".into(),
+            evidence: vec!["Jan  1 00:00:09 host kernel: Out of memory".into()],
+            recommended_action: "raise the memory limit".into(),
+            confidence: 0.93,
+            status: FindingStatus::Open,
+            created_at: "2027-01-02T00:00:00Z".into(),
+            updated_at: "2027-01-02T00:00:00Z".into(),
+        }
+    }
+
+    fn telegram_to(api_url: &str) -> Arc<TelegramSink> {
+        Arc::new(TelegramSink::with_api_base(
+            "tok".into(),
+            "123".into(),
+            api_url.to_string(),
+        ))
+    }
+
+    /// One message per incident: the birth delivers, the same finding's
+    /// second birth is suppressed by the durable claim (the fallback mock
+    /// would catch any second send), and a below-threshold finding never
+    /// sends at all.
+    #[tokio::test]
+    async fn birth_alert_delivers_once_and_below_threshold_stays_silent() {
+        let mut api = mockito::Server::new_async().await;
+        let m1 = api
+            .mock("POST", "/bottok/sendMessage")
+            .with_status(200)
+            .with_body("{\"ok\":true}")
+            .expect(1)
+            .create_async()
+            .await;
+        let m2 = api
+            .mock("POST", "/bottok/sendMessage")
+            .with_status(200)
+            .with_body("{\"ok\":true}")
+            .expect(1)
+            .create_async()
+            .await;
+        let state = Arc::new(State::open(None).unwrap());
+        let producer = AlertProducer::new(state, Some(telegram_to(&api.url())), Severity::Crit);
+
+        let finding = test_finding(Severity::Crit, Impact::None);
+        producer.route_birth(&finding).await;
+        assert!(m1.matched());
+
+        producer.route_birth(&finding).await;
+        assert!(!m2.matched());
+
+        let quiet = test_finding(Severity::Info, Impact::None);
+        producer.route_birth(&quiet).await;
+        assert!(!m2.matched());
+    }
+
+    /// The store's post-transition fire routes on the current runtime —
+    /// and the same finding's second transition is suppressed by the
+    /// claim, so a lifecycle does not turn into a message stream.
+    #[tokio::test]
+    async fn transition_hook_routes_on_the_current_runtime() {
+        let mut api = mockito::Server::new_async().await;
+        let m1 = api
+            .mock("POST", "/bottok/sendMessage")
+            .with_status(200)
+            .with_body("{\"ok\":true}")
+            .expect(1)
+            .create_async()
+            .await;
+        let m2 = api
+            .mock("POST", "/bottok/sendMessage")
+            .with_status(200)
+            .with_body("{\"ok\":true}")
+            .expect(1)
+            .create_async()
+            .await;
+        let state = Arc::new(State::open(None).unwrap());
+        let producer = AlertProducer::new(state, Some(telegram_to(&api.url())), Severity::Crit);
+
+        let finding = test_finding(Severity::Crit, Impact::Downtime);
+        producer.on_transition(&finding, FindingStatus::Open);
+        // The hook spawns; poll the mock until the request lands (bounded).
+        for _ in 0..100 {
+            if m1.matched() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        assert!(m1.matched(), "the spawned routing never delivered");
+
+        producer.on_transition(&finding, FindingStatus::Acknowledged);
+        for _ in 0..100 {
+            if m2.matched() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        assert!(
+            !m2.matched(),
+            "a second transition re-sent the same incident"
+        );
+    }
+
+    /// No sink configured: routing is a no-op that never panics, and an
+    /// outage episode is log-only (deliver reports nothing pending).
+    #[tokio::test]
+    async fn no_sink_makes_routing_a_noop() {
+        let state = Arc::new(State::open(None).unwrap());
+        let producer = AlertProducer::new(state, None, Severity::Crit);
+        let finding = test_finding(Severity::Crit, Impact::Downtime);
+        producer.route_birth(&finding).await;
+        producer.on_transition(&finding, FindingStatus::Open);
+        assert!(producer.deliver("anything").await);
     }
 }
