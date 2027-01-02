@@ -102,6 +102,22 @@ pub fn chat_url(provider: &ProviderConfig) -> String {
     format!("{base}/chat/completions")
 }
 
+/// The batch budget a provider gets when its config omits `max_batch_tokens`
+/// (D-0031). An omitted key must never mean "unlimited": absent decodes to
+/// this default, the same value the struct default carries.
+pub const DEFAULT_MAX_BATCH_TOKENS: u32 = 4096;
+
+/// Rough token estimate for the egress budget (D-0031): ~4 chars per token,
+/// the usual rule of thumb for English-ish text; log lines are ASCII-heavy.
+/// Deliberately not a tokenizer — no new dependency — because the budget is
+/// a spend guard, and the boundary refuses what it measures over rather
+/// than pretending to count exactly. Characters, not bytes: a multi-byte
+/// character is one character, and counting bytes would overestimate it.
+pub fn estimate_tokens(text: &str) -> u64 {
+    let chars = text.chars().count() as u64;
+    (chars + 3) / 4
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -131,6 +147,15 @@ mod tests {
     fn leaves_benign_text_alone() {
         let benign = "kernel: I/O error on sda, sector 12345";
         assert_eq!(redact_secrets(benign), benign);
+    }
+
+    #[test]
+    fn estimate_tokens_is_chars_over_four_ceil() {
+        assert_eq!(estimate_tokens(""), 0);
+        assert_eq!(estimate_tokens("abcd"), 1);
+        assert_eq!(estimate_tokens("abcde"), 2);
+        assert_eq!(estimate_tokens("abcdé"), 2); // chars, not bytes
+        assert_eq!(DEFAULT_MAX_BATCH_TOKENS, 4096);
     }
 
     #[test]

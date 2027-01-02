@@ -112,6 +112,11 @@ pub struct ProviderConfig {
     /// Prefer `LOGOMEN_KEY_<NAME uppercased, dashes/underscores kept>` in env.
     pub api_key: Option<String>,
     pub timeout_secs: Option<u64>,
+    /// Per-provider batch budget in estimated tokens (D-0031). Enforced at
+    /// the egress boundary (`OpenAiClient::chat`): a batch estimated over
+    /// budget is refused before any HTTP, never truncated — splitting the
+    /// batch is the caller's job. Absent decodes to
+    /// [`crate::llm::DEFAULT_MAX_BATCH_TOKENS`], never to unlimited.
     pub max_batch_tokens: Option<u32>,
     /// Redaction of credential-shaped strings before egress (D-0029).
     /// Absent: redact — always (a forgotten field is not a leak).
@@ -128,7 +133,7 @@ impl Default for ProviderConfig {
             model: String::new(),
             api_key: None,
             timeout_secs: Some(120),
-            max_batch_tokens: Some(4096),
+            max_batch_tokens: Some(crate::llm::DEFAULT_MAX_BATCH_TOKENS),
             redact: None,
         }
     }
