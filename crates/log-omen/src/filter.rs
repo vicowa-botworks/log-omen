@@ -244,7 +244,13 @@ pub fn builtin_rules() -> crate::Result<Vec<FilterRule>> {
         FilterRule::build(
             None,
             RuleKind::Regex,
-            r"(?i)^systemd\[1\]: (Started|Stopped|Reached target) ",
+            // No `^` anchor: real syslog lines carry a `Mon dd hh:mm:ss host`
+            // header ahead of `systemd[1]:`, and the anchored form only ever
+            // matched the headerless fixture shape — it suppressed no real
+            // systemd unit noise (surfaced by the noise-corpus benchmark,
+            // D-0011). The match surface stays narrow: the literal app label
+            // plus unit-lifecycle verbs only.
+            r"(?i)systemd\[1\]: (Started|Stopped|Reached target) ",
             RuleStatus::Active,
             RuleAuthor::Builtin,
             Some("unit lifecycle chatter; state changes surface via unit failures instead"),
@@ -256,6 +262,29 @@ pub fn builtin_rules() -> crate::Result<Vec<FilterRule>> {
             RuleStatus::Active,
             RuleAuthor::Builtin,
             Some("routine cron execution lines"),
+        )?,
+        // The preauth churn of scanners and reconnects: a connection that
+        // closes or drops before authentication carries no session content.
+        // Brute-force evidence lives in "Failed password"/"Invalid user"
+        // lines, which this deliberately does not match.
+        FilterRule::build(
+            None,
+            RuleKind::Regex,
+            r"sshd\[\d+\]: (Connection (closed|reset) by|Disconnected from) ",
+            RuleStatus::Active,
+            RuleAuthor::Builtin,
+            Some("ssh preauth connect/close churn; no session content"),
+        )?,
+        // pam session open/close bookkeeping. Same reason: the interesting
+        // auth events are failures and new sessions from new users, not the
+        // open/close of sessions that already surfaced elsewhere.
+        FilterRule::build(
+            None,
+            RuleKind::Regex,
+            r"pam_unix\([^)]*\): session (opened|closed) for user ",
+            RuleStatus::Active,
+            RuleAuthor::Builtin,
+            Some("pam session open/close bookkeeping"),
         )?,
     ])
 }
