@@ -433,6 +433,68 @@ Still owed after this section, unchanged:
   site, and the `estimate_tokens` consolidation remain the recorded
   deferrals they are; none is issue-4 unit work.
 
+## Re-verification (2027-01-02, seventh dispatch of `continue_branch:23`)
+
+The dispatch was re-issued a seventh time with the same premise ("the ledger
+still declares outstanding unit work at this head"). At HEAD `b322f7e`
+(= `origin/issue-4`, fetched with `git fetch --prune origin` this tick; the
+branch has not moved since the sixth-dispatch note committed and pushed) the
+premise is again refuted — no unit work is outstanding on this branch, and
+every owed-list item above remains a recorded deferral owned by another unit,
+another ticket, or the operator:
+
+- Branch: 14 ahead / 0 behind `origin/main` (`4275cc7`, merge-base = trunk
+  head); no sync owed. (The sixth-dispatch section's "13 ahead" was the
+  count at `d8da657`, before this branch's own sixth-dispatch note
+  `b322f7e`.)
+- PR #23 read back from the API this tick: OPEN, head `b322f7e` (= local
+  HEAD), CI `test` SUCCESS on this head (run `53307263731`, completed
+  2027-01-02T13:59:59Z — superseding the `d8da657` run `53304211886` the
+  sixth-dispatch section records), `reviews: []`, `reviewDecision` empty,
+  `mergeable: MERGEABLE`, `mergeStateStatus: BLOCKED`. The review-request
+  read (`abox pr-review-requests`) shows team `workers` holding and no
+  users — the empty `reviewDecision` is the team-hold shape, not "nobody
+  asked". The reviewer ask and the merge stay the supervisor's path.
+- Code re-measured at this head: `estimate_tokens` still exactly one copy
+  (`crates/log-omen/src/agent.rs:73` "pub fn estimate_tokens(text: &str)
+  -> usize {", bytes/4 via `text.len().div_ceil(4)`); `transition_finding`
+  (`crates/log-omen/src/state.rs:280` "pub fn transition_finding(") still
+  has no runtime caller anywhere in the workspace — every call site sits
+  inside `state.rs`'s `mod tests` (opens at `state.rs:550` "mod tests {")
+  plus the doc comment at `crates/log-omen/src/agent.rs:361` "No runtime
+  call site exists yet"; `DECISIONS/D-0040.md:28` "with M4 passing it to
+  `transition_finding` — concretely:" still assigns the call site to M4.
+  #5 (M4) and #6 (M5) both still read OPEN from the API. `spawn_all`
+  still resolves the real detector via `Config::provider_for`
+  (`crates/log-omen/src/scheduler.rs:236` "let mut detector: Box<dyn
+  Detector> = match config.provider_for(&source) {");
+  `crates/log-omen/tests/detection_loop.rs` still carries its 5
+  `#[tokio::test]` tests. The `issue-8` commits the consolidation item
+  names (`7911429` / `97c4591`) exist in this clone but are not ancestors
+  of this head — nothing to consolidate on this branch.
+- Issues #4, #5, #6, #12, #16 all read OPEN from the API this tick. Issue
+  #4's comment thread is empty; PR #23's thread carries only the seven
+  prior ticks' comments (three re-verifications, the checks-failing
+  disposition, three more re-verifications) — no new human verdict or
+  directive.
+- The checks-failing disposition (D-0041) remains fully delivered: CI
+  `test` reads SUCCESS on the current head and no failure has recurred
+  since the Correction section.
+- This tick appends this section and one PR comment; no code changed, no
+  decision allocated — re-verifying recorded deferrals against live state
+  is not a new judgement call (the precedent the prior sections cite).
+
+Still owed after this section, unchanged:
+
+- PR #23 review and merge — supervisor verbs; the team `workers` review
+  request stands and this push spends no review because none was filed.
+- The broker `run-logs`/`run-view` numeric-validation defect (11-digit run
+  IDs rejected) — operator/infra; until it is fixed no run's logs can be
+  read from this box.
+- #16 (tailer flake), #12 (inode-reuse skip), the M4 transition call
+  site, and the `estimate_tokens` consolidation remain the recorded
+  deferrals they are; none is issue-4 unit work.
+
 ## Constraints a stranger would break
 
 - The dedup-rollback invariant: any new failure path between the
