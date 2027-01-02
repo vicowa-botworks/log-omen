@@ -209,7 +209,9 @@ issues filed here, PRs reviewed by a human, merges by the factory.
 
 ## 5. Decision log
 
-One line each; the full argument lives in the PR that made it.
+One line each; the full argument lives in the PR that made it. From `D-0007`
+on the live log is `DECISIONS.md` at the repository root (filed entries under
+`DECISIONS/`); the six below were seeded into it verbatim.
 
 - **D-0001** Rust, single binary, tokio async. Rationale: one deployable
   artifact for a daemon that must run on the box it watches; async fits

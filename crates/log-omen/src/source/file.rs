@@ -41,6 +41,11 @@ fn inode_of(_m: &std::fs::Metadata) -> u64 {
 /// Read one poll's worth of lines from `path`, continuing from `prev`.
 /// Returns the lines read and the checkpoint to persist (which may be
 /// unchanged when the plan was Idle).
+///
+/// Rotation is handled here, not by the planner (D-0008): on an inode
+/// switch the old file's unread tail is first drained under its
+/// conventional rotated name, so a rename+create never loses the lines
+/// written between the last poll and the rotation.
 pub async fn read_delta(
     path: &Path,
     prev: Option<&StoredCheckpoint>,
@@ -57,11 +62,63 @@ pub async fn read_delta(
 
     match tail::plan(prev_cp.as_ref(), &stat) {
         ReadPlan::Idle => Ok((Vec::new(), prev.cloned())),
-        ReadPlan::FromStart | ReadPlan::Switched { .. } | ReadPlan::Truncated { .. } => {
+        ReadPlan::FromStart => read_from(path, 0, stat.inode).await,
+        ReadPlan::Continue { inode, offset } => read_from(path, offset, inode).await,
+        ReadPlan::Switched { new_inode } => {
+            let mut lines = Vec::new();
+            // Finish the old inode before switching: logrotate renamed this
+            // path aside; if the rotated file is still there under its
+            // conventional name, drain the tail we never read. The inode is
+            // verified first, so an unrelated `<path>.1` is never touched.
+            if let Some(old_cp) = prev.as_ref() {
+                if let Some(rotated) = rotated_path(path) {
+                    if let Some(s) = stat_file(&rotated).await? {
+                        if s.inode == old_cp.inode && s.size > old_cp.offset {
+                            let (mut old_lines, _) =
+                                read_from(&rotated, old_cp.offset, s.inode).await?;
+                            // The drained tail belongs to THIS source, not to
+                            // the rotated file name: filter rules and the
+                            // dedup fingerprint key on the source label.
+                            let label = path_label(path);
+                            for l in &mut old_lines {
+                                l.source = label.clone();
+                            }
+                            tracing::info!(
+                                path = %path.display(),
+                                rotated = %rotated.display(),
+                                lines = old_lines.len(),
+                                "rotation: drained the old inode's unread tail"
+                            );
+                            lines.append(&mut old_lines);
+                        }
+                    }
+                }
+            }
+            let (new_lines, cp) = read_from(path, 0, new_inode).await?;
+            lines.extend(new_lines);
+            Ok((lines, cp))
+        }
+        ReadPlan::Truncated { inode } => {
+            // copytruncate / external truncation: the recorded range no
+            // longer exists. Restart from 0; the loss is recorded here —
+            // the checkpoint has no discontinuity field, and M1's contract
+            // is at-least-once for what IS readable (D-0008).
+            tracing::warn!(
+                path = %path.display(),
+                inode,
+                "file truncated in place; reading from 0 — bytes between the old offset and the truncation are lost"
+            );
             read_from(path, 0, stat.inode).await
         }
-        ReadPlan::Continue { inode, offset } => read_from(path, offset, inode).await,
     }
+}
+
+/// logrotate's conventional rename: `<path>.1`. M1 covers this one name;
+/// compressed (`.gz`) and dateext variants are out of scope (D-0008).
+fn rotated_path(path: &Path) -> Option<PathBuf> {
+    let mut s = path.as_os_str().to_os_string();
+    s.push(".1");
+    Some(PathBuf::from(s))
 }
 
 async fn read_from(
@@ -186,5 +243,80 @@ mod tests {
         assert!(lines.is_empty());
         assert!(cp.is_none());
         assert!(!exists(&path));
+    }
+
+    #[tokio::test]
+    async fn rotation_drains_the_old_inode_before_switching() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("syslog");
+        let rotated = dir.path().join("syslog.1");
+        write_file(&path, "line1\nline2\n").await;
+
+        let (lines, cp) = read_delta(&path, None).await.unwrap();
+        assert_eq!(lines.len(), 2);
+
+        // Written after the checkpoint, then logrotate runs: rename the old
+        // file aside, create a fresh one at the path.
+        {
+            let mut f = tokio::fs::OpenOptions::new()
+                .append(true)
+                .open(&path)
+                .await
+                .unwrap();
+            f.write_all(b"line3\n").await.unwrap();
+        }
+        std::fs::rename(&path, &rotated).unwrap();
+        write_file(&path, "fresh1\n").await;
+
+        let (lines, cp2) = read_delta(&path, cp.as_ref()).await.unwrap();
+        let raws: Vec<&str> = lines.iter().map(|l| l.raw.as_str()).collect();
+        // the old inode's unread tail first, then the new file from 0
+        assert_eq!(raws, vec!["line3", "fresh1"]);
+        // drained lines belong to THIS source, not to the rotated name
+        assert!(lines.iter().all(|l| l.source == "syslog"));
+        // the checkpoint now points at the new inode
+        let cp2 = cp2.unwrap();
+        assert_ne!(cp2.inode, cp.as_ref().unwrap().inode);
+        assert_eq!(cp2.offset, 7); // "fresh1\n"
+
+        // and idle again afterwards
+        let (lines3, _) = read_delta(&path, Some(&cp2)).await.unwrap();
+        assert!(lines3.is_empty());
+    }
+
+    #[tokio::test]
+    async fn rotation_without_a_readable_old_file_switches_cleanly() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("syslog");
+        write_file(&path, "old\n").await;
+        let (_, cp) = read_delta(&path, None).await.unwrap();
+
+        // old file gone (deleted, or renamed to a name M1 does not know):
+        // the fresh file at the path reads from 0, nothing else
+        std::fs::remove_file(&path).unwrap();
+        write_file(&path, "new1\nnew2\n").await;
+
+        let (lines, _) = read_delta(&path, cp.as_ref()).await.unwrap();
+        let raws: Vec<&str> = lines.iter().map(|l| l.raw.as_str()).collect();
+        assert_eq!(raws, vec!["new1", "new2"]);
+    }
+
+    #[tokio::test]
+    async fn truncation_restarts_from_zero() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("syslog");
+        write_file(&path, "aaa\nbbb\nccc\n").await;
+        let (_, cp) = read_delta(&path, None).await.unwrap();
+
+        // copytruncate style: same inode, content replaced with something
+        // shorter than the recorded offset
+        write_file(&path, "short\n").await;
+
+        let (lines, cp2) = read_delta(&path, cp.as_ref()).await.unwrap();
+        let raws: Vec<&str> = lines.iter().map(|l| l.raw.as_str()).collect();
+        assert_eq!(raws, vec!["short"]);
+        let cp2 = cp2.unwrap();
+        assert_eq!(cp2.inode, cp.as_ref().unwrap().inode);
+        assert_eq!(cp2.offset, 6); // "short\n"
     }
 }
