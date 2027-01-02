@@ -26,11 +26,13 @@
   the #16 flake; the merge does not change that test, so a red re-run is
   #16 recurring, not a regression from this merge. #16 is unfixed — the
   next tick that touches source/file.rs or the test harness should take it.
-- The M3 detection-loop wiring itself is still owed on this branch (D-0018
-  named it; its checkpoint 7fecdd6 is on the branch, the entry never got
-  written — the tick stopped at its checkpoint). Provider-outage
-  degradation and the end-to-end fixture test are the other open scope
-  items of #4.
+- The M3 detection-loop wiring that this page still listed as owed LANDED
+  in PR #23 (2027-01-02): D-0018 (seam + `AgentDetector` + `spawn_all`
+  wiring + the dedup rollback) and D-0040 (producer alert hook), with the
+  end-to-end fixture tests in `tests/detection_loop.rs`. The old D-0018
+  checkpoint 7fecdd6 was never used — the entry was written against
+  38c69c1, this branch's pre-wiring head. See NEXT/issue-4.md for the
+  current ledger.
 - Issue #12 (tailer inode-reuse skip) remains open and adjacent to #16;
   whoever fixes #16 should read it first — same module, same inode-identity
   machinery.

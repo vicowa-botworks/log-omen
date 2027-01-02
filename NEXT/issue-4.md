@@ -1,0 +1,79 @@
+# issue-4 — M3 detection-loop wiring (PR #23 open, 2027-01-02)
+
+Supersedes NEXT/issue-4-conflict.md as this branch's ledger; that page
+keeps the conflict-round record with its now-landed items corrected.
+
+## What this branch shipped (this round)
+
+- D-0018 (commit f31e683) — the detection loop is wired end to end:
+  `Detector::observe` returns a hand-boxed `Send` future (no
+  `async-trait`, D-0007); `poll_once` awaits it before the checkpoint, so
+  a range checkpoints only after durable handling (D-0008).
+  `AgentDetector` batches within the provider's spend cap (`budget_for`,
+  default 4096), analyzes under the D-0013 policy (one schema-restate
+  retry, then quarantine with both raw replies), persists findings, and
+  resolves `Ok` only when every batch is durably handled. `spawn_all`
+  resolves the provider per source (`Config::provider_for`); a source
+  without one keeps the M1 stub behind a loud warn. A provider outage
+  propagates `Err` with the checkpoint untouched — the unread range is
+  the buffer, one probe per cadence.
+- The measured fix inside D-0018: without a dedup rollback, the re-read of
+  a held range collapsed as "already seen" and the checkpoint advanced
+  un-analyzed (poll came back `Ok` with the signal line deduped away —
+  measured, not argued). `poll_once` now marks the pipeline's dedup state
+  before the pipeline and rolls it back when `observe` fails
+  (`filter.rs`: `DedupMark`, `mark_dedup`, `rollback_dedup`).
+- D-0040 (commit 7f9718e) — the producer-side alert hook: `AlertProducer`
+  drives `alert::route` at a finding's birth (awaited inline; delivery
+  failure logged, never propagated — failing the poll would grow a
+  duplicate finding per cycle) and implements `FindingHook` for lifecycle
+  transitions. An outage episode's "buffer + alert once" (PLAN.md §2.5)
+  is counted by delivery: a failed send stays pending for the next
+  cycle's attempt; a delivered one is never re-sent for the same episode.
+- Tests — `tests/detection_loop.rs` (5): the ticket's exit criterion end
+  to end (fixture anomaly → expected finding with full evidence chain),
+  malformed answer quarantined with both replies, outage buffers the range
+  with one probe per cycle and recovers without a storm (exactly one
+  episode alert across repeated failed polls), a crit finding's birth
+  alert lands on the wire, a below-threshold finding never sends.
+  Provider mocks only — never the network (D-0004). Gate: `make verify`
+  green (94 lib tests + 5 detection-loop + the existing orchestrator,
+  telegram, noise-benchmark suites).
+
+## What is still owed
+
+- PR #23 review and merge — supervisor verbs. Review request sits with
+  team `workers` (no individual reviewer yet; `reviewDecision` empty is
+  the team-hold shape, not "nobody asked"); CI `test` was IN_PROGRESS at
+  head 7f9718e.
+- #16 (tailer flake, `appended_bytes_are_read_once`) remains unfixed and
+  #12 (inode-reuse skip) is adjacent — whoever takes #16 reads #12 first
+  (same module, same inode-identity machinery; the conflict page's note
+  stands).
+- M4 (issues #5/#6 UI): the lifecycle's transition call sites must pass
+  `AlertProducer` (as the `FindingHook`) to `transition_finding` — the
+  mechanism exists, no runtime caller does yet.
+- Consolidating the two `estimate_tokens` copies (`llm::` chars/4 vs
+  `agent::` bytes/4) — noted at D-0032's reconciliation, not this tick's
+  scope.
+
+## Constraints a stranger would break
+
+- The dedup-rollback invariant: any new failure path between the
+  pipeline and the checkpoint must roll the `DedupMark` back — otherwise
+  a held range checkpoints un-analyzed. This is measured loss, not a
+  style preference.
+- The episode-alert state (`in_outage` / `outage_alerted`) is
+  per-detector; the reset on success is what makes "once per episode"
+  true. A new `Err` path that should stay silent must not clear
+  `outage_alerted` carelessly.
+- `AgentDetector` takes its budget at construction (`budget_for` =
+  provider `max_batch_tokens`, else `DEFAULT_MAX_BATCH_TOKENS` = 4096,
+  the value config.rs documents). Changing the config default means
+  changing both together.
+- mockito dispatches in registration order and skips a mock at its
+  expected hit count (#3445) — the telegram tests' "never sent" proof
+  relies on a fallback mock that stays at zero hits.
+- The D-0015 structural-rotation-test rule still stands
+  (NEXT/issue-3-checks-failing.md): never unlink+create in a rotation
+  test.
