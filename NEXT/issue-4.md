@@ -251,6 +251,68 @@ Still owed after this section, unchanged from the re-verification above:
   remains BLOCKED on the review hold only (team `workers`, `reviews: []`
   after the push — none was filed to spend).
 
+## Re-verification (2027-01-02, fourth dispatch of `continue_branch:23`)
+
+The dispatch was re-issued a fourth time with the same premise ("the ledger
+still declares outstanding unit work at this head"). At HEAD `5940379`
+(= `origin/issue-4`, fetched with `git fetch --prune origin` this tick; the
+branch has not moved since the Correction section's commit) the premise is
+again refuted — no unit work is outstanding on this branch, and every
+owed-list item above remains a recorded deferral owned by another unit,
+another ticket, or the operator:
+
+- Branch: 11 ahead / 0 behind `origin/main` (`4275cc7`, merge-base = trunk
+  head); no sync owed. (The third-dispatch section's "7 ahead" was the
+  count at `a40cd26`, before the checks-failing tick's four commits
+  `28463c3`/`b865158`/`275382e`/`5940379`.)
+- PR #23 read back from the API this tick: OPEN, head `5940379` (= local
+  HEAD), CI `test` SUCCESS on this head (run `53297899600`, completed
+  2027-01-02T12:33:24Z — superseding the `275382e` run the Correction
+  section records), `reviews: []`, `reviewDecision` empty,
+  `mergeable: MERGEABLE`, `mergeStateStatus: BLOCKED`. The review-request
+  read (`abox pr-review-requests`) shows team `workers` holding and no
+  users — the empty `reviewDecision` is the team-hold shape, not "nobody
+  asked". The reviewer ask and the merge stay the supervisor's path.
+- The checks-failing disposition (D-0041) measures as fully delivered at
+  this head: the re-trigger ran, the re-runs on heads `275382e` and
+  `5940379` both concluded SUCCESS, and the Correction section's record
+  stands as written.
+- Code re-measured at this head: `estimate_tokens` still exactly one copy
+  (`crates/log-omen/src/agent.rs:73` "pub fn estimate_tokens(text: &str)
+  -> usize {", bytes/4); `transition_finding`
+  (`crates/log-omen/src/state.rs:280` "pub fn transition_finding(") still
+  has no runtime caller — every call site sits inside `state.rs`'s
+  `mod tests` (opens at `state.rs:550` "mod tests {") plus one doc comment
+  (`crates/log-omen/src/agent.rs:363`); `spawn_all` still resolves the
+  real detector via `Config::provider_for`
+  (`crates/log-omen/src/scheduler.rs:236` "let mut detector: Box<dyn
+  Detector> = match config.provider_for(&source) {");
+  `crates/log-omen/tests/detection_loop.rs` still carries its 5
+  `#[tokio::test]` tests. The `issue-8` commits the consolidation item
+  names (`7911429` / `97c4591`) exist in this clone but are not ancestors
+  of this head — nothing to consolidate on this branch.
+- `DECISIONS/D-0040.md` still assigns the runtime transition call site to
+  M4 (line 28 "with M4 passing it to `transition_finding`"); #5 (M4) and
+  #6 (M5) both still read OPEN from the API.
+- Issues #4, #5, #6, #12, #16 all read OPEN from the API this tick. Issue
+  #4's comment thread is empty; PR #23's thread carries only the four
+  prior ticks' comments (three re-verifications, the checks-failing
+  disposition) — no new human verdict or directive.
+- This tick appends this section and one PR comment; no code changed, no
+  decision allocated — re-verifying recorded deferrals against live state
+  is not a new judgement call (the precedent the prior sections cite).
+
+Still owed after this section, unchanged:
+
+- PR #23 review and merge — supervisor verbs; the team `workers` review
+  request stands and this push spends no review because none was filed.
+- The broker `run-logs`/`run-view` numeric-validation defect (11-digit run
+  IDs rejected) — operator/infra; until it is fixed no run's logs can be
+  read from this box.
+- #16 (tailer flake), #12 (inode-reuse skip), the M4 transition call
+  site, and the `estimate_tokens` consolidation remain the recorded
+  deferrals they are; none is issue-4 unit work.
+
 ## Constraints a stranger would break
 
 - The dedup-rollback invariant: any new failure path between the
