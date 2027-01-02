@@ -5,6 +5,12 @@
 //! fills in what the skeleton deferred: batching within the provider's token
 //! budget, the malformed-answer policy (retry once with the schema
 //! re-stated, then quarantine), and egress redaction (D-0005).
+//!
+//! The runtime half lands with D-0018: [`AgentDetector`] is the detection
+//! seam's real implementation ([`crate::scheduler::Detector`]) — batched
+//! analysis, finding persistence, quarantine of malformed answers, and
+//! provider-outage handling that holds the checkpoint (the source's unread
+//! delta is the buffer, re-probed once per poll cycle).
 
 use std::sync::Arc;
 
@@ -13,6 +19,7 @@ use crate::detect::Verdict;
 use crate::filter::FilterEngine;
 use crate::llm::openai::OpenAiClient;
 use crate::model::LogLine;
+use crate::state::State;
 
 /// What an agent sends the model: a batch of surviving lines plus the
 /// source's standing context.
@@ -95,6 +102,16 @@ pub fn batch_lines(lines: &[LogLine], max_batch_tokens: u32) -> Vec<Vec<LogLine>
     batches
 }
 
+/// The spend cap a provider gets when it omits `max_batch_tokens`: the
+/// value [`ProviderConfig`]'s default documents (config.rs). D-0018.
+pub const DEFAULT_MAX_BATCH_TOKENS: u32 = 4096;
+
+/// The budget one batch of this provider's calls may estimate to: the
+/// provider's own `max_batch_tokens`, or the documented default when unset.
+pub fn budget_for(provider: &ProviderConfig) -> u32 {
+    provider.max_batch_tokens.unwrap_or(DEFAULT_MAX_BATCH_TOKENS)
+}
+
 pub struct SourceAgent {
     pub config: SourceConfig,
     pub client: OpenAiClient,
@@ -168,6 +185,120 @@ impl SourceAgent {
         }
         Ok(AnalysisOutcome::Malformed {
             replies: vec![reply, retry_reply],
+        })
+    }
+}
+
+/// The M3 detector: one source's analysis loop behind the scheduler's
+/// `Detector` seam (D-0018). Per surviving batch: split within the
+/// provider's spend cap, send it under the D-0013 policy (retry once with
+/// the schema re-stated, then quarantine), and persist what comes back —
+/// a [`crate::model::Finding`] for an anomaly, a quarantine row for a
+/// malformed pair.
+///
+/// Durability is the poll loop's contract (D-0008): `observe` resolves
+/// `Ok` only when every batch is durably handled — a finding, a quarantine
+/// row, or proven clean — so the checkpoint that follows never skips an
+/// unhandled range. A provider outage resolves `Err`: the checkpoint stays
+/// untouched and the source's own unread delta is the buffer (PLAN.md
+/// §2.5's "degrades to buffer"), re-probed once per poll cycle — a probe
+/// per cadence, never a storm. The outage episode is tracked so whatever
+/// fires on its onset fires once (D-0040).
+///
+/// Known replay cost, accepted: a failure after some batches persisted
+/// replays those batches on the next cycle, duplicating their findings —
+/// the same at-least-once cost D-0008 already accepts for crash replay.
+pub struct AgentDetector {
+    agent: SourceAgent,
+    state: Arc<State>,
+    budget: u32,
+    /// True between the first failed provider call of an outage and the
+    /// first successful one after it.
+    in_outage: bool,
+}
+
+impl AgentDetector {
+    pub fn new(agent: SourceAgent, state: Arc<State>, budget: u32) -> Self {
+        Self {
+            agent,
+            state,
+            budget,
+            in_outage: false,
+        }
+    }
+
+    /// Whether this detector is currently holding a range for a provider
+    /// outage (the once-per-episode state of D-0040 reads it).
+    pub fn in_outage(&self) -> bool {
+        self.in_outage
+    }
+}
+
+impl crate::scheduler::Detector for AgentDetector {
+    fn observe(
+        &mut self,
+        source: &str,
+        lines: &[LogLine],
+    ) -> crate::scheduler::DetectorFuture<'_> {
+        // Own the batch up front: the trait's elided lifetime ties the
+        // returned future to the detector alone, so nothing the caller
+        // owns may be captured by reference.
+        let source = source.to_string();
+        let lines = lines.to_vec();
+        Box::pin(async move {
+            for batch in batch_lines(&lines, self.budget) {
+                let analysis = AnalysisBatch {
+                    source: source.clone(),
+                    lines: batch,
+                    // The rolling per-source summary is M6's (PLAN.md
+                    // §2.5); M3 sends the empty context.
+                    context: String::new(),
+                };
+                let raws: Vec<String> = analysis.lines.iter().map(|l| l.raw.clone()).collect();
+                match self.agent.analyze_batch(&analysis).await {
+                    Ok(AnalysisOutcome::Verdict(verdict)) => {
+                        self.in_outage = false;
+                        if verdict.is_anomaly {
+                            let finding = crate::detect::into_finding(&source, verdict);
+                            self.state.insert_finding(&finding)?;
+                            tracing::info!(
+                                source,
+                                finding_id = %finding.id,
+                                severity = %finding.severity,
+                                "anomaly detected; finding persisted"
+                            );
+                        } else {
+                            tracing::debug!(source, lines = raws.len(), "batch analyzed: clean");
+                        }
+                    }
+                    Ok(AnalysisOutcome::Malformed { replies }) => {
+                        // The provider answered — wrongly. Both raw replies
+                        // and the raw lines persist for review (D-0013);
+                        // the cycle is durably handled and may checkpoint.
+                        self.state.insert_quarantine(&source, &raws, &replies)?;
+                        tracing::warn!(
+                            source,
+                            "malformed answer survived the retry; batch quarantined for review"
+                        );
+                    }
+                    Err(e) => {
+                        if self.in_outage {
+                            tracing::warn!(
+                                source,
+                                "provider still unreachable; the range stays buffered"
+                            );
+                        } else {
+                            self.in_outage = true;
+                            tracing::error!(
+                                source,
+                                "provider outage: holding the checkpoint — the source's unread delta is the buffer"
+                            );
+                        }
+                        return Err(e);
+                    }
+                }
+            }
+            Ok(())
         })
     }
 }
@@ -294,6 +425,14 @@ mod tests {
     #[test]
     fn empty_input_yields_no_batches() {
         assert!(batch_lines(&[], 100).is_empty());
+    }
+
+    #[test]
+    fn budget_falls_back_to_the_documented_default() {
+        let mut p = provider(None);
+        assert_eq!(budget_for(&p), DEFAULT_MAX_BATCH_TOKENS);
+        p.max_batch_tokens = Some(100);
+        assert_eq!(budget_for(&p), 100);
     }
 
     #[test]

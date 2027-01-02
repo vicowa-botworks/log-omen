@@ -23,8 +23,10 @@ use std::time::Duration;
 use tokio::sync::broadcast;
 use tokio::task::JoinHandle;
 
+use crate::agent::{self, AgentDetector, SourceAgent};
 use crate::config::{Config, FilterConfig, SourceConfig, SourceKind};
 use crate::filter::{self, FilterEngine};
+use crate::llm::openai::OpenAiClient;
 use crate::model::{LogLine, Severity};
 use crate::state::{self, State};
 
@@ -46,16 +48,29 @@ pub struct PollReport {
     pub checkpointed: bool,
 }
 
-/// The detection stage's M1 shape: a synchronous observer of the batches that
-/// survived the filter pipeline. M3 replaces the stub with the per-source
-/// analysis agents ([`crate::agent`]); a plain trait, no `async-trait`, keeps
-/// the seam honest for both (D-0007).
+/// The future [`Detector::observe`] returns, boxed by hand (not
+/// `async-trait`: D-0007 keeps the seam a plain trait) and boxed rather than
+/// `impl Future` because `poll_once` drives the trait as `&mut dyn Detector`.
+///
+/// The output is a [`Result`] because a provider outage must hold the
+/// checkpoint (D-0018): the batch is not durably handled — not analyzed, not
+/// quarantined, not proven clean — until the cycle that handles it returns
+/// `Ok`, and only then may the checkpoint advance.
+pub type DetectorFuture<'a> =
+    std::pin::Pin<Box<dyn std::future::Future<Output = crate::Result<()>> + Send + 'a>>;
+
+/// The detection stage's seam: an observer of the batches that survived the
+/// filter pipeline. M3's [`AgentDetector`] is the real implementation, wired
+/// per source in [`spawn_all`] (D-0018).
 pub trait Detector: Send {
-    fn observe(&mut self, source: &str, lines: &[LogLine]);
+    /// Called with each non-empty surviving batch; resolves `Ok` only when
+    /// the batch is durably handled, `Err` when the range must stay
+    /// un-checkpointed (a provider outage) so the next cycle re-reads it.
+    fn observe(&mut self, source: &str, lines: &[LogLine]) -> DetectorFuture<'_>;
 }
 
-/// The M1 stub: records every batch it is handed, in order, and traces the
-/// count. No provider calls — detection lands in M3.
+/// The M1 stub, kept for sources with no provider configured: records every
+/// batch it is handed, in order, and traces the count. No provider calls.
 #[derive(Debug, Default)]
 pub struct StubDetector {
     /// `(source name, lines)` per batch, in hand-off order.
@@ -63,9 +78,9 @@ pub struct StubDetector {
 }
 
 impl Detector for StubDetector {
-    fn observe(&mut self, source: &str, lines: &[LogLine]) {
+    fn observe(&mut self, source: &str, lines: &[LogLine]) -> DetectorFuture<'_> {
         if lines.is_empty() {
-            return;
+            return Box::pin(std::future::ready(Ok(())));
         }
         tracing::debug!(
             source,
@@ -73,6 +88,7 @@ impl Detector for StubDetector {
             "detection stage (M1 stub) received a batch"
         );
         self.batches.push((source.to_string(), lines.to_vec()));
+        Box::pin(std::future::ready(Ok(())))
     }
 }
 
@@ -131,6 +147,11 @@ pub async fn poll_once(
     }
 
     // Filter pipeline (§2.3): active rules first, then the dedup window.
+    // The pipeline's only mutable state is the dedup map: mark it before
+    // the first evaluate, so a detection failure can roll the cycle back
+    // and keep the range fully replayable (D-0018). Marked only when there
+    // is something to evaluate — an idle poll touches nothing.
+    let dedup_mark = (!kept.is_empty()).then(|| engine.mark_dedup());
     let mut survivors = Vec::with_capacity(kept.len());
     for line in kept {
         match engine.evaluate(&line) {
@@ -140,10 +161,21 @@ pub async fn poll_once(
         }
     }
 
-    // Detection stage (§2.5): hand the surviving batch over, then — and only
-    // then — checkpoint (D-0008).
+    // Detection stage (§2.5): hand the surviving batch over — and wait for
+    // it to be durably handled — then, and only then, checkpoint (D-0008).
+    // An Err propagates with the checkpoint untouched: the unread range
+    // stays the buffer and the next cycle re-reads it (D-0018).
     if !survivors.is_empty() {
-        detector.observe(&cfg.name, &survivors);
+        if let Err(e) = detector.observe(&cfg.name, &survivors).await {
+            // The cycle committed nothing: roll the pipeline's dedup state
+            // back so the re-read range processes exactly as if this cycle
+            // never ran — otherwise the replay collapses as "already seen"
+            // and the range checkpoints un-analyzed.
+            if let Some(mark) = dedup_mark {
+                engine.rollback_dedup(mark);
+            }
+            return Err(e);
+        }
     }
     report.kept = survivors.len();
 
@@ -196,7 +228,38 @@ pub fn spawn_all(
             let state = state.clone();
             let mut rx = shutdown.subscribe();
             let mut engine = engine_for(&source, &config.filter);
-            let mut detector = StubDetector::default();
+            // Per-source provider resolution (`Config::provider_for`): a
+            // source with a provider gets the real analysis agent in the
+            // detection seam (D-0018); a source without one keeps the M1
+            // stub — detection disabled for that source, loudly warned, not
+            // silently skipped.
+            let mut detector: Box<dyn Detector> = match config.provider_for(&source) {
+                Some(provider) => {
+                    let client =
+                        OpenAiClient::new(provider.clone(), config.provider_key(provider));
+                    // The agent's own filter context: the poll loop's engine
+                    // already filtered these lines, and `admits()` is the M6
+                    // agent-owned pipeline's entry point (PLAN.md §2.5).
+                    let agent = SourceAgent::new(
+                        source.clone(),
+                        client,
+                        provider.clone(),
+                        engine_for(&source, &config.filter),
+                    );
+                    Box::new(AgentDetector::new(
+                        agent,
+                        state.clone(),
+                        agent::budget_for(provider),
+                    ))
+                }
+                None => {
+                    tracing::warn!(
+                        source = %source.name,
+                        "no provider configured: detection is disabled for this source — lines are filtered and checkpointed, not analyzed"
+                    );
+                    Box::new(StubDetector::default())
+                }
+            };
             tokio::spawn(async move {
                 tracing::info!(
                     source = %source.name,
@@ -204,7 +267,9 @@ pub fn spawn_all(
                     "source task started"
                 );
                 loop {
-                    if let Err(e) = poll_once(&source, &state, &mut engine, &mut detector).await {
+                    if let Err(e) =
+                        poll_once(&source, &state, &mut engine, &mut *detector).await
+                    {
                         tracing::warn!(source = %source.name, "poll failed: {e}");
                     }
                     tokio::select! {
@@ -218,7 +283,7 @@ pub fn spawn_all(
                             }
                             tracing::info!(source = %source.name, "shutdown: final flush poll");
                             if let Err(e) =
-                                poll_once(&source, &state, &mut engine, &mut detector).await
+                                poll_once(&source, &state, &mut engine, &mut *detector).await
                             {
                                 tracing::warn!(
                                     source = %source.name,

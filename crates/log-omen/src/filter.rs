@@ -144,6 +144,7 @@ pub enum Verdict {
     Deduped,
 }
 
+#[derive(Clone)]
 struct DedupEntry {
     last_seen: Instant,
     count: u32,
@@ -234,6 +235,36 @@ impl FilterEngine {
             },
         );
         Verdict::Keep
+    }
+}
+
+/// An opaque snapshot of the dedup state, taken before a cycle's pipeline
+/// runs.
+///
+/// The durability contract (D-0008) requires an uncommitted cycle to be
+/// fully replayable: if the detection stage fails after the pipeline ran,
+/// the lines the pipeline consumed must be re-processable exactly as if the
+/// cycle never happened. The dedup map is the pipeline's only mutable state
+/// (rules are immutable during `evaluate`), so rolling it back is what makes
+/// replay faithful. Without it, a re-read range collapses as "already seen"
+/// and checkpoints un-analyzed — silent loss on the outage path (D-0018).
+#[derive(Clone)]
+pub struct DedupMark {
+    entries: HashMap<String, DedupEntry>,
+}
+
+impl FilterEngine {
+    /// Snapshot the dedup state before running a cycle's pipeline.
+    pub fn mark_dedup(&self) -> DedupMark {
+        DedupMark {
+            entries: self.dedup.clone(),
+        }
+    }
+
+    /// Roll the dedup state back to a mark: the cycle that took it committed
+    /// nothing, so its dedup insertions are undone and its lines re-process.
+    pub fn rollback_dedup(&mut self, mark: DedupMark) {
+        self.dedup = mark.entries;
     }
 }
 
@@ -399,6 +430,23 @@ mod tests {
             eng.evaluate(&line("sshd: accepted publickey for root", None)),
             Verdict::Keep
         );
+    }
+
+    #[test]
+    fn rollback_makes_an_uncommitted_cycle_replayable() {
+        // The outage path (D-0018): the pipeline ran, the detection stage
+        // failed, the cycle committed nothing — the mark rolls the dedup
+        // state back so the re-read range keeps again instead of collapsing
+        // as "already seen".
+        let mut eng = engine(vec![]);
+        let mark = eng.mark_dedup();
+        let l1 = line("kernel: Out of memory: Killed process 9246", None);
+        assert_eq!(eng.evaluate(&l1), Verdict::Keep);
+        // Within the cycle a repeat would dedup...
+        assert_eq!(eng.evaluate(&l1), Verdict::Deduped);
+        // ...but the rollback undoes both insertions.
+        eng.rollback_dedup(mark);
+        assert_eq!(eng.evaluate(&l1), Verdict::Keep);
     }
 
     #[test]
