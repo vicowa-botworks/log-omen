@@ -2,7 +2,8 @@
 
 M7 hardening. Tick 1 (2027-01-02, unit `unclaimed:8`) shipped the egress
 redaction boundary; tick 2 (2027-01-02, unit `continue_branch:18`) shipped
-the token-budget enforcement. Both are on branch `issue-8`, PR #18.
+the token-budget enforcement and the PR #11 collision resolution. All on
+branch `issue-8`, PR #18.
 
 ## What this branch shipped
 
@@ -49,17 +50,37 @@ the token-budget enforcement. Both are on branch `issue-8`, PR #18.
   front-door pass (install, first-run source discovery, UI tour, alert
   trust via test-send, dev mode). The exit criterion (clean VM install) is
   far from met; PR #18 is `Refs #8`, partial.
-- Scope item 2's outage buffer has no home on main: the runtime path still
-  runs `StubDetector` — no provider call exists to buffer around. It belongs
-  to the detection loop (M3 slice). Do not build an unused buffer component
-  on main; that is the exact failure D-0029 cleaned up.
-- Collision with PR #11 (M3 slice, D-0013): that branch wires redaction
-  agent-side with the same absent-means-redact policy, so after both land the
-  agent-side pass is redundant rather than contradictory — D-0029's Collision
-  note records it. Whoever merges second resolves a mechanical conflict in
-  `agent.rs`/`config.rs`; if #11 merges first, its `build_user_prompt`
-  redaction can stay (harmless double pass) or be dropped in favour of the
-  client boundary.
+- Scope item 2's outage buffer now has a concrete home but no call site:
+  the M3 slice (PR #11, merged `eb3ef56`) landed `SourceAgent::analyze_batch`
+  — the provider call the buffer was owed around — but `main.rs` does not
+  wire the agent into the runtime loop yet. Buffer it when the runtime wires
+  the agent; do not build it unused.
+- Collision with PR #11 (M3 slice, D-0013) — RESOLVED by D-0032 (merge
+  `62b6de3`). Both branches had independently added a `redact: Option<bool>`
+  field to `ProviderConfig`; this branch was the second merger, so the
+  resolution shipped here. Both redaction paths survive as two layers (the
+  ledger's "harmless double pass" — `redact_secrets` is idempotent on its
+  own output): their M3 `agent.rs` slice taken whole, this branch's D-0029
+  field doc and D-0031 default constant win the `config.rs` hunks, their
+  `redact == None` assertion merges in. The client boundary stays the
+  authoritative last gate. D-0013's agent-side pass is now redundant with
+  the boundary; removing it means editing issue-4's code and tests — leave
+  to a dedicated unit, not required for any PR to land.
+- Two `estimate_tokens` now exist: `llm::estimate_tokens` (D-0031,
+  chars/4) and `agent::estimate_tokens` (M3 slice, bytes/4). Same idea,
+  near-identical, both crude by design (D-0003 dependency discipline).
+  Consolidate into one when the runtime wires the agent; do not let a third
+  copy appear.
+- The M3 batcher's single-line exception ("a surviving line is signal" —
+  one line over budget forms its own batch) meets D-0031's boundary, which
+  refuses any over-budget batch and never truncates. Post-merge, an
+  oversized single line (≳16 KB raw) reaches `chat()` and the call is
+  refused — the boundary wins as the last gate. That is a policy tension,
+  not a bug in either side: the batcher preserves evidence, the boundary
+  caps spend. Reconciling them (boundary admits single-line batches under a
+  hard cap, or the batcher drops oversized lines with a finding) is a
+  decision for the unit that wires the runtime; until then the boundary's
+  refusal is the measured behaviour.
 
 ## Constraints a stranger would break
 
