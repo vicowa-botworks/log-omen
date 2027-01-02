@@ -4,7 +4,7 @@
 //! implements. Module map:
 //!
 //! - [`config`]   — TOML configuration, secrets handling (0600, env override, masking)
-//! - [`state`]    — SQLite state: checkpoints, findings, filter rules, rule journal
+//! - [`state`]    — SQLite state: checkpoints, findings lifecycle, quarantine, filter rules, rule journal
 //! - [`model`]    — shared types: severity, log lines, findings, categories
 //! - [`source`]   — log sources: journald and files
 //! - [`tail`]     — incremental, rotation-aware read planning

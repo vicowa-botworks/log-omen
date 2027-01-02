@@ -108,6 +108,33 @@ pub enum FindingStatus {
     Dismissed,
 }
 
+impl FindingStatus {
+    /// The legal lifecycle edge, per PLAN.md §2.7: `open → acknowledged →
+    /// resolved | dismissed`. Only the drawn edges are legal; the store
+    /// refuses every other pair, so the diagram is a constraint, not a
+    /// convention.
+    pub fn can_transition_to(self, to: FindingStatus) -> bool {
+        matches!(
+            (self, to),
+            (FindingStatus::Open, FindingStatus::Acknowledged)
+                | (FindingStatus::Acknowledged, FindingStatus::Resolved)
+                | (FindingStatus::Acknowledged, FindingStatus::Dismissed)
+        )
+    }
+}
+
+impl fmt::Display for FindingStatus {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let s = match self {
+            FindingStatus::Open => "open",
+            FindingStatus::Acknowledged => "acknowledged",
+            FindingStatus::Resolved => "resolved",
+            FindingStatus::Dismissed => "dismissed",
+        };
+        f.write_str(s)
+    }
+}
+
 /// One parsed line from a source, normalized where the source allows it.
 #[derive(Debug, Clone)]
 pub struct LogLine {
@@ -155,6 +182,31 @@ pub enum ModelError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lifecycle_edges_are_exactly_the_drawn_chain() {
+        use FindingStatus::*;
+        assert!(Open.can_transition_to(Acknowledged));
+        assert!(Acknowledged.can_transition_to(Resolved));
+        assert!(Acknowledged.can_transition_to(Dismissed));
+        // Undrawn edges are refused: no skipping the acknowledge step, no
+        // reopening a closed finding, no self-loop.
+        assert!(!Open.can_transition_to(Resolved));
+        assert!(!Open.can_transition_to(Dismissed));
+        assert!(!Open.can_transition_to(Open));
+        assert!(!Acknowledged.can_transition_to(Open));
+        assert!(!Resolved.can_transition_to(Open));
+        assert!(!Dismissed.can_transition_to(Acknowledged));
+        assert!(!Resolved.can_transition_to(Dismissed));
+    }
+
+    #[test]
+    fn status_displays_lowercase() {
+        assert_eq!(FindingStatus::Open.to_string(), "open");
+        assert_eq!(FindingStatus::Acknowledged.to_string(), "acknowledged");
+        assert_eq!(FindingStatus::Resolved.to_string(), "resolved");
+        assert_eq!(FindingStatus::Dismissed.to_string(), "dismissed");
+    }
 
     #[test]
     fn severity_orders_and_parses() {
