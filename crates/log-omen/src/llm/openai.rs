@@ -1,8 +1,12 @@
 //! The OpenAI-compatible chat client. One code path for local (Ollama,
 //! llama.cpp, vLLM) and remote providers (PLAN.md §2.6, D-0003).
 
+use std::borrow::Cow;
+
 use crate::config::{mask_opt, ProviderConfig};
-use crate::llm::chat_url;
+use crate::llm::{
+    chat_url, estimate_tokens, redact_secrets, redaction_applies, DEFAULT_MAX_BATCH_TOKENS,
+};
 
 pub struct OpenAiClient {
     http: reqwest::Client,
@@ -30,9 +34,45 @@ impl OpenAiClient {
         &self.provider.name
     }
 
-    /// One chat completion. `system` and `user` are the prompt halves;
-    /// callers pass already-redacted text for remote providers.
+    /// One chat completion. `system` and `user` are the prompt halves.
+    ///
+    /// This is the egress boundary (D-0029, D-0031): credential-shaped
+    /// strings are masked here — the one point every prompt passes through —
+    /// per the provider's locality and the `redact` knob, and the redacted
+    /// batch is measured against the provider's `max_batch_tokens` budget
+    /// before any HTTP: over budget is refused, never truncated. Callers do
+    /// not redact or budget themselves, and no caller can skip the pass.
     pub async fn chat(&self, system: &str, user: &str) -> crate::Result<String> {
+        let (system, user) = if redaction_applies(&self.provider) {
+            (
+                Cow::Owned(redact_secrets(system)),
+                Cow::Owned(redact_secrets(user)),
+            )
+        } else {
+            (Cow::Borrowed(system), Cow::Borrowed(user))
+        };
+        // The batch budget (D-0031): measure what actually leaves — after
+        // redaction — and refuse before any HTTP when it is over the
+        // provider's budget. Refusing, never truncating: silently dropping
+        // lines to fit is how a filter hides an incident (D-0006's lesson);
+        // splitting the batch is the caller's job. An omitted budget decodes
+        // to the default, never to unlimited (an omitted key is not "off").
+        let budget = u64::from(
+            self.provider
+                .max_batch_tokens
+                .unwrap_or(DEFAULT_MAX_BATCH_TOKENS),
+        );
+        let estimated = estimate_tokens(&system) + estimate_tokens(&user);
+        if estimated > budget {
+            return Err(crate::Error::llm(
+                &self.provider.name,
+                format!(
+                    "batch of ~{estimated} tokens exceeds the budget of {budget} \
+                     (max_batch_tokens); split the batch — the boundary refuses \
+                     rather than dropping lines to fit"
+                ),
+            ));
+        }
         let body = serde_json::json!({
             "model": self.provider.model,
             "messages": [
@@ -130,5 +170,45 @@ mod tests {
             "key leaked in error: {msg}"
         );
         assert!(msg.contains("test"), "provider name missing: {msg}");
+        // The omitted budget decoded to the default (D-0031): a small batch
+        // passes the boundary and fails at the connection, not at the budget.
+        assert!(
+            msg.contains("request failed"),
+            "small batch did not reach the wire stage: {msg}"
+        );
+    }
+
+    #[tokio::test]
+    async fn over_budget_batch_is_refused_before_egress() {
+        // Budget of one token: anything over ~4 chars is refused. The URL is
+        // unreachable on purpose — a refusal must happen before any HTTP, so
+        // the error is the budget refusal, not a connection failure.
+        let mut p = provider();
+        p.max_batch_tokens = Some(1);
+        let c = OpenAiClient::new(p, None);
+        let secret_prompt = "kernel: disk failure on sda with password=supersecretvalue123";
+        let err = c.chat("sys", secret_prompt).await.unwrap_err();
+        let msg = format!("{err}");
+        assert!(msg.contains("max_batch_tokens"), "unhelpful error: {msg}");
+        assert!(msg.contains("budget"), "unhelpful error: {msg}");
+        // D-0005: the refusal counts tokens, it does not echo content.
+        assert!(
+            !msg.contains("supersecretvalue123"),
+            "refusal echoed the batch: {msg}"
+        );
+        assert!(
+            !msg.contains("request failed"),
+            "refusal took the connection path instead: {msg}"
+        );
+    }
+
+    #[tokio::test]
+    async fn explicit_budget_admits_what_fits() {
+        let mut p = provider();
+        p.max_batch_tokens = Some(4096);
+        let c = OpenAiClient::new(p, None);
+        let err = c.chat("sys", "user").await.unwrap_err();
+        let msg = format!("{err}");
+        assert!(msg.contains("request failed"), "unexpected error: {msg}");
     }
 }

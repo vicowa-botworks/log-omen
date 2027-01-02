@@ -171,6 +171,13 @@ pub struct Finding {
     pub status: FindingStatus,
     pub created_at: String,
     pub updated_at: String,
+    /// The finding implicates log-omen's own files — its state dir, its
+    /// config, its unit or its process. Flagged for the operator, never
+    /// auto-acted (PLAN.md §3: "the monitor itself is a target"; issue #8
+    /// scope item 3). Set at construction by [`crate::detect::into_finding`]
+    /// from the deterministic footprint scan, not by the model.
+    #[serde(default)]
+    pub self_target: bool,
 }
 
 #[derive(Debug, thiserror::Error)]

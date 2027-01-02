@@ -114,6 +114,7 @@ mod tests {
             status: FindingStatus::Open,
             created_at: String::new(),
             updated_at: String::new(),
+            self_target: false,
         }
     }
 

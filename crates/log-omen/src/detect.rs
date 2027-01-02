@@ -52,9 +52,50 @@ pub fn parse_verdict(text: &str) -> Option<Verdict> {
     None
 }
 
+/// What log-omen owns on a box (PLAN.md §6): its packaged and dev state
+/// dirs, its packaged and dev config dirs, its unit, its binary, and its
+/// process tag as journal/syslog lines carry it. A finding that references
+/// any of these implicates the monitor's own files: it is flagged for the
+/// operator, never auto-acted (PLAN.md §3, issue #8 scope item 3).
+///
+/// The list is deliberately the product's own footprint and nothing else —
+/// a bare "log-omen" mention in prose is not a file the monitor owns.
+/// Matching is substring, case-sensitive; an honest limit, recorded in
+/// D-0035: a prose paraphrase ("the monitor's database") matches nothing,
+/// while raw evidence lines about log-omen carry the process tag or a
+/// footprint path and are caught.
+pub const SELF_FOOTPRINT: &[&str] = &[
+    "/var/lib/log-omen",
+    "/etc/log-omen",
+    ".local/state/log-omen",
+    ".config/log-omen",
+    "/bin/log-omen",
+    "log-omen.service",
+    "log-omen[",
+];
+
+/// True when any haystack references log-omen's own footprint.
+pub fn implies_self_target(haystacks: &[&str]) -> bool {
+    haystacks
+        .iter()
+        .any(|h| SELF_FOOTPRINT.iter().any(|p| h.contains(p)))
+}
+
 /// Turn a verdict into a finding ready for storage.
 pub fn into_finding(source: &str, verdict: Verdict) -> Finding {
     let now = chrono::Utc::now().to_rfc3339();
+    // The footprint scan runs over the verdict's own text before the
+    // verdict is moved into the finding (NLL ends the borrows with the
+    // block, so the fields below move freely).
+    let self_target = {
+        let evidence_refs: Vec<&str> = verdict.evidence.iter().map(|s| s.as_str()).collect();
+        let mut haystacks = vec![
+            verdict.summary.as_str(),
+            verdict.recommended_action.as_str(),
+        ];
+        haystacks.extend(evidence_refs);
+        implies_self_target(&haystacks)
+    };
     Finding {
         id: uuid::Uuid::new_v4().to_string(),
         source: source.to_string(),
@@ -68,6 +109,7 @@ pub fn into_finding(source: &str, verdict: Verdict) -> Finding {
         status: FindingStatus::Open,
         created_at: now.clone(),
         updated_at: now,
+        self_target,
     }
 }
 
@@ -84,15 +126,23 @@ pub fn should_alert(finding: &Finding, min_severity: Severity) -> bool {
 }
 
 /// Format a finding for a chat sink (Telegram Markdown-ish, kept dumb on
-/// purpose: the sink sanitizes what it must).
+/// purpose: the sink sanitizes what it must). A self-target finding carries
+/// its marker into the chat too: the operator who sees the alert is the
+/// operator the flag is for (issue #8 scope item 3).
 pub fn format_alert(finding: &Finding) -> String {
+    let self_tag = if finding.self_target {
+        "\n⚠ *self-target — implicates log-omen's own files; flagged, not auto-acted*"
+    } else {
+        ""
+    };
     format!(
-        "🚨 *{}* — `{}`\n{}\n_impact:_ {} · _confidence:_ {:.0}%",
+        "🚨 *{}* — `{}`\n{}\n_impact:_ {} · _confidence:_ {:.0}%{}",
         finding.severity,
         finding.category,
         finding.summary,
         impact_label(finding.impact),
-        finding.confidence * 100.0
+        finding.confidence * 100.0,
+        self_tag
     )
 }
 
@@ -163,6 +213,7 @@ mod tests {
             status: FindingStatus::Open,
             created_at: String::new(),
             updated_at: String::new(),
+            self_target: false,
         };
         // min severity critical
         assert!(should_alert(
@@ -204,5 +255,80 @@ mod tests {
         assert!(msg.contains("crit"));
         assert!(msg.contains("downtime"));
         assert!(msg.contains("80%"));
+        assert!(
+            !msg.contains("self-target"),
+            "ordinary finding carries no marker: {msg}"
+        );
+    }
+
+    fn verdict_with(summary: &str, evidence: &[&str], action: &str) -> Verdict {
+        Verdict {
+            is_anomaly: true,
+            category: Category::Software,
+            severity: Severity::Err,
+            summary: summary.to_string(),
+            evidence: evidence.iter().map(|s| s.to_string()).collect(),
+            impact: Impact::None,
+            recommended_action: action.to_string(),
+            confidence: 0.7,
+        }
+    }
+
+    #[test]
+    fn footprint_scan_catches_the_monitors_own_files() {
+        // every footprint reference flags: packaged + dev state and config
+        // dirs, binary, unit, and the process tag as journal lines carry it
+        for text in [
+            "cannot open /var/lib/log-omen/log-omen.db: read-only file system",
+            "/etc/log-omen/config.toml is mode 0644",
+            ".local/state/log-omen/log-omen.db corrupt",
+            ".config/log-omen/config.toml unreadable",
+            "/usr/local/bin/log-omen exited",
+            "systemd[1]: log-omen.service: Main process exited",
+            "log-omen[4321]: state db locked",
+        ] {
+            assert!(implies_self_target(&[text]), "not flagged: {text}");
+        }
+    }
+
+    #[test]
+    fn ordinary_findings_are_not_flagged() {
+        assert!(!implies_self_target(&[
+            "Failed password for root from 203.0.113.4",
+            "kernel: ext4-fs error (device sda2)",
+            "dockerd[900]: container oom-killed",
+        ]));
+        // a bare mention in prose is not one of the monitor's own files:
+        // the flag is for references to the footprint, not the word
+        assert!(!implies_self_target(&[
+            "the log-omen mirror service lost sync",
+            "package log-omen-tools upgrade available"
+        ]));
+    }
+
+    #[test]
+    fn into_finding_carries_the_marker_and_the_alert_shows_it() {
+        let f = into_finding(
+            "journal",
+            verdict_with(
+                "state database unwritable",
+                &["log-omen[4321]: /var/lib/log-omen/log-omen.db: Permission denied"],
+                "check ownership of the state dir",
+            ),
+        );
+        assert!(f.self_target);
+        let msg = format_alert(&f);
+        assert!(
+            msg.contains("self-target"),
+            "marker missing from alert: {msg}"
+        );
+        assert!(msg.contains("flagged, not auto-acted"));
+
+        let plain = into_finding(
+            "auth",
+            verdict_with("ssh brute force", &["Failed password"], "fail2ban"),
+        );
+        assert!(!plain.self_target);
+        assert!(!format_alert(&plain).contains("self-target"));
     }
 }

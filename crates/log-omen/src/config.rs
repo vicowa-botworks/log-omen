@@ -112,11 +112,16 @@ pub struct ProviderConfig {
     /// Prefer `LOGOMEN_KEY_<NAME uppercased, dashes/underscores kept>` in env.
     pub api_key: Option<String>,
     pub timeout_secs: Option<u64>,
+    /// Per-provider batch budget in estimated tokens (D-0031). Enforced at
+    /// the egress boundary (`OpenAiClient::chat`): a batch estimated over
+    /// budget is refused before any HTTP, never truncated — splitting the
+    /// batch is the caller's job. Absent decodes to
+    /// [`crate::llm::DEFAULT_MAX_BATCH_TOKENS`], never to unlimited.
     pub max_batch_tokens: Option<u32>,
-    /// Egress redaction (D-0005): absent or `true` masks credential-shaped
-    /// strings before the prompt leaves the process. `false` is an explicit
-    /// opt-out for a local provider that may keep them (PLAN.md §3).
-    #[serde(default)]
+    /// Redaction of credential-shaped strings before egress (D-0029).
+    /// Absent: redact — always (a forgotten field is not a leak).
+    /// `true` forces redaction; `false` is a local-provider opt-out and is
+    /// refused at config load for a remote provider.
     pub redact: Option<bool>,
 }
 
@@ -128,7 +133,7 @@ impl Default for ProviderConfig {
             model: String::new(),
             api_key: None,
             timeout_secs: Some(120),
-            max_batch_tokens: Some(4096),
+            max_batch_tokens: Some(crate::llm::DEFAULT_MAX_BATCH_TOKENS),
             redact: None,
         }
     }
@@ -230,7 +235,25 @@ impl Config {
         warn_if_loose_permissions(path);
         let cfg: Config = toml::from_str(&text)
             .map_err(|e| crate::Error::Config(format!("cannot parse {}: {e}", path.display())))?;
+        cfg.validate()?;
         Ok(cfg)
+    }
+
+    /// Refuse configurations that weaken the egress posture (D-0029, D-0005):
+    /// `redact = false` on a provider whose `base_url` is not loopback. The
+    /// refusal is the honest answer — proceeding would silently disagree with
+    /// the operator's own config about what leaves the box.
+    pub fn validate(&self) -> crate::Result<()> {
+        for p in &self.llm.provider {
+            if p.redact == Some(false) && !crate::llm::is_local_provider(&p.base_url) {
+                return Err(crate::Error::Config(format!(
+                    "provider '{}': redact = false is only allowed for local (loopback) \
+                     providers; remote providers always redact (D-0005, D-0029)",
+                    p.name
+                )));
+            }
+        }
+        Ok(())
     }
 
     /// Serialize and write with mode 0600 (parent dirs created, also 0700).
@@ -453,5 +476,38 @@ dedup_window_secs = 600
         }
         let loaded = Config::load(&path).unwrap();
         assert_eq!(loaded.server.listen, DEFAULT_LISTEN);
+    }
+
+    #[test]
+    fn load_refuses_redact_false_on_a_remote_provider() {
+        // D-0029: the opt-out is a local-provider affordance. A remote
+        // provider with redact = false is refused at load, not silently
+        // upgraded and not silently honoured.
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        let bad = r#"
+[[llm.provider]]
+name = "remote"
+base_url = "https://api.example.com/v1"
+model = "gpt-4o"
+redact = false
+"#;
+        std::fs::write(&path, bad).unwrap();
+        let err = Config::load(&path).unwrap_err();
+        let msg = format!("{err}");
+        assert!(msg.contains("redact = false"), "unhelpful error: {msg}");
+        assert!(msg.contains("remote"), "error names no provider: {msg}");
+
+        // The same knob is fine — locally — and absent is fine everywhere.
+        let ok_local = r#"
+[[llm.provider]]
+name = "local"
+base_url = "http://127.0.0.1:11434/v1"
+model = "llama3.1"
+redact = false
+"#;
+        std::fs::write(&path, ok_local).unwrap();
+        let cfg = Config::load(&path).unwrap();
+        assert_eq!(cfg.llm.provider[0].redact, Some(false));
     }
 }

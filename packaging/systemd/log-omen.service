@@ -1,0 +1,40 @@
+[Unit]
+Description=log-omen — AI-backed proactive log monitor
+Documentation=https://github.com/vicowa-botworks/log-omen
+
+[Service]
+Type=simple
+User=log-omen
+Group=log-omen
+SupplementaryGroups=systemd-journal adm
+ExecStart=/usr/local/bin/log-omen run --config /etc/log-omen/config.toml
+Restart=on-failure
+RestartSec=5
+
+# PLAN.md §6: the monitor watches the whole box and must outlive user
+# sessions — a system unit, a dedicated user, journal + /var/log read via
+# the systemd-journal and adm groups, nothing else. StateDirectory creates
+# /var/lib/log-omen owned by the user; ConfigurationDirectory creates
+# /etc/log-omen (the config file itself is written 0600 by the install
+# script).
+StateDirectory=log-omen
+ConfigurationDirectory=log-omen
+
+# Issue #8 scope item 4: no capabilities at all; the whole filesystem
+# strictly read-only; the state dir the one writable place. ReadWritePaths
+# is the explicit guarantee that strict leaves /var/lib/log-omen writable
+# and nothing else (D-0036).
+CapabilityBoundingSet=
+ProtectSystem=strict
+ReadWritePaths=/var/lib/log-omen
+
+# Zero-cost basics: the monitor never needs privilege escalation or
+# shared /tmp state. Hardening beyond the ticket (system-call filters,
+# address-family restriction, ProtectHome) is deliberately absent: each
+# would be a behaviour claim this repository cannot verify, and a wrong
+# one breaks egress or an operator-chosen source (D-0036).
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
